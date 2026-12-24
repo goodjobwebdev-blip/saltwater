@@ -250,7 +250,6 @@ function shoreTick(dt){
   const e=S.land[active.id],foes=e.foes.filter(f=>f.hp>0),pals=alive();
   fx=fx.filter(f=>(f.life-=dt)>0);
   if(!pals.length){embark(true);return}
-  discoverShore();
   if(patrols(e,pals,dt))return;
   const hostile=foes.filter(f=>e.bands[f.group].alert);
   function act(m,targets,bad){
@@ -264,7 +263,7 @@ function shoreTick(dt){
       if(canHit)m.route=[];
       else if(!m.route.length||m.pathAge>.48){m.route=landRoute(m,target);m.pathAge=0}
     }
-    if(!bad||target)walk(m,dt*(bad?8:19));
+    if(!bad||target)walk(m,dt*(bad?8:19)*shorePace(m));
     if(canHit&&!m.cool&&(bad||e.bands[target.group].alert)){
       m.cool=m.gun?(bad?2.45:1.55):(bad?1.8:1.03);
       const covered=bad&&m.gun&&sheltered(target);
@@ -297,6 +296,8 @@ function shoreTick(dt){
     }
   }
   if(!alive().length){embark(true);return}
+  // Save explored ground at the same positions a reload will restore.
+  discoverShore();
   for(const l of e.loot){
     if(l.done)continue;
     const distance=dist(near(l,alive()),l);
@@ -336,7 +337,7 @@ function updateHUD(){
   $('[data-do=chart]').ariaLabel=active?'Island map':'Sea chart';
   if(active){
     const members=S.party.map((m,j)=>button('select-'+j,'<span><i style="--c:'+(j?'#53d4ff':'#ffce42')+'"></i>'+ico(m.gun?'gun':'sword')+'</span><div class="hp"><b style="width:'+100*m.hp/m.max+'%"></b></div>','unit'+(selected.includes(j)?' selected':''),!m.hp,(j?'':'Captain ')+m.name+' • '+m.hp+' HP • '+(m.gun?'Pistol':'Cutlass'))).join('');
-    controls=battleInfo()+(shoreTip?'<div class="legend">Follow trails to ? and X. Tap the map to scout.</div>':'')+
+    controls=battleInfo()+(shoreTip?'<div class="legend">Speed • Tan trails 125% · Open 100% · Dark jungle 70%</div>':'')+
       '<div class="bar plank">'+button('all','All',selected.length===alive().length?'gold':'soft',false,'Select all crew')+members+button('hold','Hold','soft',false,'Stop and defend in place')+button('embark','Board ship','soft')+'</div>';
   }else if(here()){
     let i=here();
@@ -390,7 +391,7 @@ function journal(){
 function guide(){
   return '<h2>At sea</h2><p>Click water to sail or an island to drop anchor. Click a tiny palm sandbar to search for flotsam. Drag to look around. The compass centers your ship. Use the chart to plot longer routes.</p>'+
     '<h2>Build your fortune</h2><p>Anchor symbols mark ports. Buy local specialties and sell them where demand is high. Jobs pay for deliveries and dock work. A day passes after a long crossing, shore visit or night at the inn.</p>'+
-    '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow footpaths to ? encounters and X finds. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
+    '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow tan trails to ? encounters and X finds. Tap each bend to stay on the trail or cut across the dark jungle. Trails boost walking speed by 25% and dense jungle slows it by 30% for both sides. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
     '<p>A fight pauses when a new group engages. The dashed circles show your pistol range and red circles show enemy range. Position sailors in a shield circle to block every other incoming shot. Hold stops the selected crew so they defend in place. Attack with a cutlass while a second sailor covers the far side to deal double damage. Select an enemy to pursue them. Wounded sailors recover at an inn. Losing the whole party costs 10% of your gold.</p>'+
     '<h2>Controls</h2><p>Space pauses time so you can issue orders ashore. Use 1–8 to select a sailor, Shift to group them, A for all, H to hold, M for the chart, L for the log and Esc to close.</p><div class="line">'+button('close','Back to voyage','gold')+'</div>';
 }

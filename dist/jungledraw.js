@@ -1,37 +1,4 @@
 "use strict";
-// Build the understory and winding trails once per landing. Keep the chart light.
-function footpaths(i,e){
-  const stride=2*i.w+1, trail=new Uint8Array(stride*(i.h*2+1));
-  function mark(x,y,r,ink){
-    for(let b=-r;b<=r;b++)for(let a=-r;a<=r;a++){
-      if(a*a+b*b>r*r)continue;
-      let j=(Math.round(y)+i.h+b)*stride+Math.round(x)+i.w+a;
-      trail[j]=Math.max(trail[j],ink);
-    }
-  }
-  const sources=[e.beach],remaining=e.loot.slice();
-  while(remaining.length){
-    let target,origin,best=Infinity;
-    for(const a of sources)for(const b of remaining)if(dist(a,b)<best){
-      best=dist(a,b);origin=a;target=b;
-    }
-    const routeTo=landRoute(origin,target);
-    let p=origin;
-    for(const q of routeTo){
-      let len=Math.max(1,Math.ceil(dist(p,q)));
-      for(let j=0;j<=len;j++){
-        const f=j/len,bend=Math.sin(f*Math.PI)*Math.sin(f*7+i.seed)*Math.min(7,len*.14);
-        let x=p.x+(q.x-p.x)*f+(p.y-q.y)*bend/len,y=p.y+(q.y-p.y)*f+(q.x-p.x)*bend/len;
-        if(i.z(x,y)<5){x=p.x+(q.x-p.x)*f;y=p.y+(q.y-p.y)*f}
-        mark(x,y,7,1);mark(x,y,3,2);mark(x,y,2,3);
-      }
-      p=q;
-    }
-    sources.push(target);remaining.splice(remaining.indexOf(target),1);
-  }
-  for(const p of [...sources,...e.cover])mark(p.x,p.y,16,1);
-  return (x,y)=>trail[(Math.round(y)+i.h)*stride+Math.round(x)+i.w];
-}
 function drawTent(c,x,y,v){
   oval(c,'#485c33',x,y,13,3);
   poly(c,'#422f29',[x-12,y+1,x-5,y-13,x+5,y-13,x+12,y+1]);
@@ -67,9 +34,9 @@ function landmark(c,p){
   }
 }
 function rainforest(i,e){
-  const {w,h,seed,z}=i,cvs=paper(2*w+1,2*h+1),c=cvs.getContext('2d');
+  const {w,h,seed,z,terrain}=i,cvs=paper(2*w+1,2*h+1),c=cvs.getContext('2d');
   c.translate(w,h);
-  const trail=footpaths(i,e),r=random(seed+321);
+  const r=random(seed+321);
   const leafColors=[
     ['#0c4e41','#126447','#1b8047','#399e44','#78bb47'],
     ['#0c5042','#136949','#278e4a','#52b144','#9ad844'],
@@ -80,15 +47,18 @@ function rainforest(i,e){
   for(let y=-marginY;y<=marginY;y++)for(let x=-marginX;x<=marginX;x++){
     let d=z(x,y);
     if(d< -24)continue;
-    let v=noise(x/14,y/11,seed+1),n=r(),k=trail(x,y);
+    let v=noise(x/14,y/11,seed+1),n=r(),k=terrain(x,y);
     const a=d+v*1.8;
     let col=a<-21?null:a<-16?'#149dbdaa':a<-12?'#17b5c8':a<-9?'#1cc7c8':a<-6?'#39d8c6':a<-3?'#7de4ce':
-      d<.65?'#e7fff0':d<2?'#e6aa50':a<7?'#ffeb9c':a<10?'#f6cd71':a<12?'#b8c845':
-      k===3?'#dca95e':k===2?'#b09f45':k===1?(v>.05?'#9ec545':'#80b33a'):
-      a<16?'#83be42':v>.35?'#77b540':v>0?'#64a937':v>-.35?'#509b3a':'#398b41';
+      d<.65?'#e7fff0':d<2?'#e6aa50':a<7?'#ffeb9c':a<10?'#f6cd71':
+      k===JUNGLE?(v>0?'#237746':'#196440'):a<12?'#b8c845':v>.05?'#9ec545':'#80b33a';
     if(!col)continue;
-    if(n<.09){
-      if(a>13)col=k>=2?(n<.04?'#eeb766':'#b5913f'):(n<.04?'#93cf42':'#5f9a35');
+    if(k===TRAIL&&d>=.4){
+      const edge=terrain(x-1,y)!==TRAIL||terrain(x+1,y)!==TRAIL||terrain(x,y-1)!==TRAIL||terrain(x,y+1)!==TRAIL;
+      col=n<.04?'#f6c578':n<.09?'#b88746':edge?'#bd904c':'#dca95e';
+    }else if(n<.09){
+      if(k===JUNGLE)col=n<.04?'#459743':'#10583f';
+      else if(a>13)col=n<.04?'#93cf42':'#5f9a35';
       else if(a>2)col='#deb354';
       else if(a< -3&&n<.025)col='#a0eddb';
     }
@@ -99,24 +69,27 @@ function rainforest(i,e){
   for(let y=-marginY;y<marginY;y+=5)for(let x=-marginX;x<marginX;x+=5){
     const u=x+int(r,0,4),v=y+int(r,0,4),d=z(u,v);
     if(d< -10)continue;
-    const k=trail(u,v),n=noise(u/32,v/31,seed+67);
+    const k=terrain(u,v);
     if(d<-3&&r()<.032){
       place(v,()=>{oval(c,'#c9efcb',u,v+1,5,2);rock(c,u,v-1,int(r,2,4),int(r,2,5))});
       continue;
     }
-    if(d<4||k>1)continue;
-    if(k===1||d<10){
-      if(r()<.1&&d>8)box(c,'#bed552',u,v,2,1);
+    if(d<4||k===TRAIL)continue;
+    if(k===GROUND){
+      if(r()<.24&&d>10)box(c,'#bed552',u,v,2,1);
       continue;
     }
-    if(d>15&&r()<.71+n*.28&&!trail(u,v-5)){
-      const radius=int(r,4,8);
+    // Keep broad canopies inside the thicket so trail bends stay visible.
+    const n=noise(u/32,v/31,seed+67);
+    if(terrain(u,v-4)===JUNGLE&&r()<.8+n*.2){
+      const interior=terrain(u-3,v)===JUNGLE&&terrain(u+3,v)===JUNGLE&&terrain(u,v+3)===JUNGLE;
+      const radius=interior?int(r,4,6):3;
       place(v,()=>bush(c,u,v,radius,r,leafColors[n<-.14?0:n<.23?1:2]));
-      if(r()<.17&&d>20&&v>0)place(v+2,()=>bush(c,u+3,v,4,r,leafColors[3]));
+      if(interior&&r()<.17&&d>20&&v>0)place(v+2,()=>bush(c,u+3,v,4,r,leafColors[3]));
     }
-    if(r()<(d<18?.16:.09)&&!trail(u,v-10)){
+    if(r()<.1&&terrain(u-6,v-12)===JUNGLE&&terrain(u+6,v-12)===JUNGLE){
       place(v+3,()=>palm(c,u,v,int(r,0,3)));
-    }else if(r()<.032)place(v,()=>rock(c,u,v,5,int(r,4,8)));
+    }else if(r()<.032&&terrain(u,v-6)===JUNGLE)place(v,()=>rock(c,u,v,5,int(r,4,8)));
     if(d>14&&r()<.085)place(v+4,()=>{
       const f=pick(r,['#ff7352','#ffe668','#f399cb','#f3f6b6']);
       for(let q=0;q<4;q++){

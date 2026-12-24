@@ -65,10 +65,12 @@ function tests() {
       if(e.foes.some(u=>dist(u,spawn)<41))noLanding++;
       assert(e.loot.some(l=>l.kind==='camp'&&l.seen));
       assert(e.loot.length>=5);
+      assert.equal(active.terrain(e.beach.x,e.beach.y),TRAIL);
       for(let k=0;k<S.party.length;k++){
         if(S.party.some((m,j)=>j<k&&dist(m,S.party[k])<3))shipOverlap++;
       }
       for(let l of e.loot){
+        assert.equal(active.terrain(l.x,l.y),TRAIL);
         let r=landRoute(spawn,l);
         if(!r.length||dist(r.at(-1),l)>3){console.log('unreachable',S.seed,i.id,l.kind);lootFailure++}
       }
@@ -86,6 +88,65 @@ function tests() {
     S={};isles=[];active=null;paused=false;
     restore();assert(snapshot===JSON.stringify(S));assert.strictEqual(paused,S.ashore);
   }
+  start(374994);
+  const briar=isles[1];
+  assert.equal(briar.name,'Briar Cay');assert(runSea(briar));land();
+  const terrain=active.terrain,sites=currentLand().loot.map(copyPos);
+  function checkTerrain(){
+    assert.notEqual(active.terrain,terrain);
+    assert.deepEqual(currentLand().loot.map(copyPos),sites);
+    for(let y=-active.h;y<=active.h;y++)for(let x=-active.w;x<=active.w;x++){
+      assert.equal(active.terrain(x,y),terrain(x,y));
+    }
+  }
+  pause();selectUnit(1);order(currentLand().loot.find(l=>l.kind==='camp'));
+  assert(S.party[1].route.length&&!S.party[0].route.length);
+  roundTrip();checkTerrain();
+  assert(written.length<10000&&!written.includes('"terrain"'));
+  assert(S.party[1].route.length&&paused);
+  pause();selectAll();order(currentLand().loot.find(l=>l.kind==='camp'));
+  for(let n=0;n<200&&!modal;n++)shoreTick(1/30);
+  assert.equal(modal,'encounter');chooseEvent('map');
+  const explored=currentLand().explored.slice();
+  embark();assert(runSea(isles[0]));land();embark();assert(runSea(isles[1]));land();
+  checkTerrain();
+  assert.deepEqual(currentLand().explored,explored);
+  assert(currentLand().loot[0].seen&&currentLand().loot.find(l=>l.kind==='camp').done);
+
+  // Parallel ten-unit stretches just east of the landing on Briar Cay.
+  const lanes=[{x:-166,y:79},{x:-166,y:72},{x:-166,y:94}];
+  const paces=[1.25,1,.7],shore=currentLand();
+  function timeCrossing(units,base){
+    const ticks=[0,0,0];
+    for(let n=1;n<=60&&ticks.includes(0);n++){
+      shoreTick(1/30);
+      units.forEach((unit,j)=>{
+        if(!ticks[j]&&dist(unit,lanes[j])>=10)ticks[j]=n;
+      });
+    }
+    assert.deepEqual(ticks,paces.map(rate=>Math.ceil(10*30/(base*rate))));
+  }
+  S.party=S.party.slice(0,3);
+  S.party.forEach((m,j)=>Object.assign(m,lanes[j],{gun:false,route:[],target:null}));
+  lanes.forEach(({x,y},j)=>{
+    for(let dx=0;dx<=10;dx++)assert.equal(active.terrain(x+dx,y),[TRAIL,GROUND,JUNGLE][j]);
+    selectUnit(j);order({x:x+14,y});
+    assert.deepEqual(S.party[j].route,[{x:x+14,y}]);
+  });
+  timeCrossing(S.party,19);
+  S.party.forEach((m,j)=>Object.assign(m,{x:lanes[j].x+24,route:[]}));
+  const guard=shore.foes.find(f=>!f.gun);
+  shore.bands=[{alert:true}];
+  shore.foes=lanes.map(p=>({...guard,...p,group:0,route:[]}));
+  timeCrossing(shore.foes,8);
+  // The unalerted patrol uses a separate steering step.
+  lanes.forEach((p,j)=>{
+    const walker={...guard,...p,group:0};
+    const patrol={bands:[{home:p,time:0,patrol:-1}],foes:[{...walker},walker]};
+    patrols(patrol,[{x:0,y:0}],1/30);
+    assert(Math.abs(dist(walker,p)-7*paces[j]/30)<1e-8);
+  });
+  console.log('Verified Briar Cay terrain, restore, revisit, crew, pursuit and patrol speeds.');
   start(700230);sail(null,isles[0]);sailTick(1/30);
   roundTrip();assert(S.ship.route.length);
   for(let f=0;f<250&&S.ship.route.length;f++)sailTick(.03);
@@ -120,7 +181,7 @@ function tests() {
   const saved=JSON.stringify(S);
   let choices=0;
   for(const [kind,scene] of Object.entries(scenes))for(const choice of scene.slice(2)){
-    S=JSON.parse(saved);active=shoreIsland(here());paused=false;selectAll();
+    S=JSON.parse(saved);prepareShore(true);paused=false;selectAll();
     const e=currentLand(),l=e.loot[1];
     l.kind=kind;l.seen=true;
     beginEncounter(e,l);
@@ -137,7 +198,7 @@ function tests() {
   }
   console.log('Verified',choices,'choices with single-use rewards.');
   // A stationary pistol user in cover blocks the first shot and takes the second.
-  S=JSON.parse(saved);active=shoreIsland(here());paused=false;
+  S=JSON.parse(saved);prepareShore(true);paused=false;
   const e=currentLand();
   e.loot.forEach(l=>l.done=true);
   e.bands=[{alert:true,won:false,name:'Raiders',home:{x:20,y:0}}];

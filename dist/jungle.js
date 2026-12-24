@@ -92,20 +92,64 @@ function setupJungle(i,e,beach){
   }
   return e;
 }
+// This one-byte-per-pixel map belongs only to the active shore, never the save.
+const GROUND=0,JUNGLE=1,TRAIL=2;
+const terrainPace={[GROUND]:1,[JUNGLE]:.7,[TRAIL]:1.25};
+function shorePace(unit){return terrainPace[active.terrain(unit.x,unit.y)]}
+function footpaths(i,e){
+  const {w,h,seed}=i,stride=2*w+1,cells=new Uint8Array(stride*(2*h+1));
+  const index=(x,y)=>(Math.round(y)+h)*stride+Math.round(x)+w;
+  // Leave the beach open. The same patches of undergrowth drive art and speed.
+  for(let y=-h;y<=h;y++)for(let x=-w;x<=w;x++){
+    if(i.z(x,y)>13&&noise(x/32,y/31,seed+67)>-.22)cells[index(x,y)]=JUNGLE;
+  }
+  function mark(x,y,r,kind){
+    const center=index(x,y);
+    for(let b=-r;b<=r;b++)for(let a=-r;a<=r;a++){
+      if(a*a+b*b>r*r)continue;
+      const j=center+b*stride+a;
+      if(cells[j]!==TRAIL)cells[j]=kind;
+    }
+  }
+  const sources=[e.beach],remaining=e.loot.slice();
+  while(remaining.length){
+    let target,origin,best=Infinity;
+    for(const a of sources)for(const b of remaining)if(dist(a,b)<best){
+      best=dist(a,b);origin=a;target=b;
+    }
+    const routeTo=landRoute(origin,target);
+    let p=origin;
+    for(const q of routeTo){
+      let len=Math.max(1,Math.ceil(dist(p,q)));
+      for(let j=0;j<=len;j++){
+        const f=j/len,bend=Math.sin(f*Math.PI)*Math.sin(f*7+i.seed)*Math.min(7,len*.14);
+        let x=p.x+(q.x-p.x)*f+(p.y-q.y)*bend/len,y=p.y+(q.y-p.y)*f+(q.x-p.x)*bend/len;
+        if(i.z(x,y)<5){x=p.x+(q.x-p.x)*f;y=p.y+(q.y-p.y)*f}
+        mark(x,y,6,GROUND);mark(x,y,3,TRAIL);
+      }
+      p=q;
+    }
+    sources.push(target);remaining.splice(remaining.indexOf(target),1);
+  }
+  for(const p of sources)mark(p.x,p.y,12,GROUND);
+  return (x,y)=>cells[index(x,y)];
+}
 function prepareShore(resume=false){
   const base=here(),i=shoreIsland(base);
   active=i;
-  let e=S.land[i.id];
-  if(e?.version===2)return;
+  const e=S.land[i.id];
   function expand(p){
     p.x*=SHORE;p.y*=SHORE;
     for(const waypoint of p.route||[])expand(waypoint);
   }
-  if(e){
-    e.loot.forEach(expand);e.foes.forEach(expand);
-    if(resume){S.party.forEach(expand);expand(S.start)}
+  if(e?.version!==2){
+    if(e){
+      e.loot.forEach(expand);e.foes.forEach(expand);
+      if(resume){S.party.forEach(expand);expand(S.start)}
+    }
+    S.land[i.id]=setupJungle(i,e,resume?S.start:bestBeach(i));
   }
-  S.land[i.id]=setupJungle(i,e,resume?S.start:bestBeach(i));
+  i.terrain=footpaths(i,currentLand());
 }
 function discoverShore(){
   const e=currentLand(),pals=alive();
@@ -147,7 +191,7 @@ function patrols(e,pals,dt){
         const aim={x:b.home.x+Math.sin(b.time)*20,y:b.home.y+Math.cos(b.time)*b.patrol*15};
         if(active.z(aim.x,aim.y)>3&&active.z(f.x,f.y)>0){
           const dx=aim.x-f.x,dy=aim.y-f.y,l=Math.max(1,Math.hypot(dx,dy));
-          const nx=f.x+dx/l*dt*7,ny=f.y+dy/l*dt*7;
+          const step=dt*7*shorePace(f),nx=f.x+dx/l*step,ny=f.y+dy/l*step;
           if(active.z(nx,ny)>1){f.x=nx;f.y=ny}
         }
       }
