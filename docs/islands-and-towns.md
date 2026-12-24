@@ -66,20 +66,23 @@ The first two tasks can start together on separate branches from `main`. Both ar
 | --- | --- | --- |
 | I00 | Compare current, double and triple shores with real generation and route tests | Independent |
 | T00 | Walk a sample town, visit doors and find both exits in a separate preview | Independent |
-| I01 | Introduce per-island sizes, an early fork and a deeper landmark with a return route | I00 and the current jungle changes |
-| T01 | Enter from the ship, use the three core doors and return to the ship | T00 and the current game controls |
+| I01 | Introduce per-island sizes, an early fork and a deeper landmark with a return route | I00 and the river and ambush checks below |
+| T01 | Enter from the ship, use the three core doors and return to the ship | T00 and the existing port and touch controls |
 | T02 | Add the two-way road and gate, including saves on both sides | I01 and T01 |
 | I02 | Give regions distinct landmarks, choices, patrols and shortcuts | I01 |
 | T03 | Add specialties in small releases, beginning with a church and a shipyard | T01 |
 | X01 | Complete the chapel story in either order with one reward | T02, I02 and the church |
 
-Review I00 and T00 separately. Recheck open PRs before integrating. Merge changes to the main game loop, saves and controls one at a time, updating each branch from the latest `main` and rerunning tests. Keep the existing combat, river and browser-test work independent. Once both previews are reviewed, agree where the first playable change fits into [the checklist](../ROADMAP.md).
+Review I00 and T00 separately. Recheck open PRs before integrating. Merge changes to the main game loop, saves and controls one at a time, updating each branch from the latest `main` and rerunning tests. Run the [browser tests](browser-testing.md) alongside the gameplay and river checks when integrating. Once both previews are reviewed, agree where the first playable change fits into [the checklist](../ROADMAP.md).
 
 ### Engineering checks before shipping
 
 - The existing shore multiplier in `dist/jungle.js` is 3 relative to the chart. The proposed new values are 6 and 9. Store a generation version and scale for each new shore. Keep the original factor of 3 for existing generated shores and the older coordinate migration. Changing the global constant alone would move saved locations.
 - Use separate deterministic random streams for shore size and town planning. Preserve the chart, names, port locations and initial sailing routes for each world number. Revisit and reload without rerolling anything. Leave generated canvases and terrain grids out of saves.
 - Check landings from different directions, old and new saves, gate access, a mid-ford reload, a fight in progress and routes to every objective. Ensure bigger coordinates do not accidentally turn every island into a river or patrol island. Keep legacy test cases meaningful.
+- **River discovery ([#7](https://github.com/goodjobwebdev-blip/saltwater/pull/7)).** Use the same island scale for chart eligibility, shore generation and the river mouths in `dist/art.js`. Keep undiscovered coasts hidden. After landing, the chart should confirm a real river or clear the hint. Verify that both mouths line up with the saved channel after reloading. Keep the chart free of expensive route searches.
+- **Ambushes ([#8](https://github.com/goodjobwebdev-blip/saltwater/pull/8)).** Reload while paused with one group holding fire and a second group about to shoot. Keep targets and orders intact. A town visit must never trigger a shot or transfer a stale combat target to a townsperson.
+- **Browser coverage ([#6](https://github.com/goodjobwebdev-blip/saltwater/pull/6)).** Keep the existing desktop and touch scenarios passing. Add a door visit and a gate round trip to the relevant integration PRs. Run `node tools/check.cjs`, `node tools/check-river-chart.cjs` and `npm run test:browser` before shipping.
 - Check generation time, render cost, pathfinding and memory on the largest shore. Full terrain and fog buffers can grow ninefold. Draw only the visible area or use tiles if needed. Keep the inset map usable, fog intact and individual units easy to select on a phone.
 - A town is identified by its world and island. The entry point changes where the captain stands. It cannot change prices, refresh jobs or create a second balance. Test equivalent purchases and deliveries through the door and through quick port actions, including double taps and reloads.
 
@@ -91,14 +94,18 @@ Review I00 and T00 separately. Recheck open PRs before integrating. Merge change
 Work in goodjobwebdev-blip/saltwater on a fresh branch from current main.
 Implement I00 only. Add files only under tools/island-scale/.
 Read README.md, ROADMAP.md, dist/jungle.js, dist/jungledraw.js,
-dist/rivers.js and the existing test harness. Leave the live game untouched.
+dist/rivers.js, dist/art.js and tools/check-river-chart.cjs. Leave the live
+game untouched.
 
 Build a repeatable local comparison using the actual shore generator at
 today's size, twice today's walking distances and three times today's
 walking distances (chart factors 3, 6, 9). Use isolated fresh runs.
 Compare the same world, island and arrival direction at each size.
 Include world 941768 Roseport, Turtle Atoll and a large wilderness island.
-Identify a working river example and a failing case if you find one.
+For a baseline, sail from Emerald Bay directly to Turtle Atoll (confirmed
+river) and separately to Orchid Cay (hint clears after landing). Compare
+eligibility, actual crossings and chart mouth alignment at all three
+scales. Report any changed outcomes. Don't hardcode rivers in the game.
 
 Report dimensions, time to first camp, longest empty stretch on a sample
 route, reachable sites and return paths, landing time, route calculation
@@ -107,8 +114,9 @@ from estimates and mark any checks you cannot run. Explain what should
 change before shipping and how to preserve old saves. Include one command
 to reproduce the comparison. Don't change dist, CI or shared tests.
 
-Run node tools/check.cjs and syntax-check added scripts. Open a PR to
-main, leave it unmerged and return the link, results and recommendations.
+Run node tools/check.cjs and node tools/check-river-chart.cjs, then
+syntax-check added scripts. Open a PR to main, leave it unmerged and
+return the link, results and recommendations.
 ```
 
 ### T00
@@ -116,7 +124,8 @@ main, leave it unmerged and return the link, results and recommendations.
 ```text
 Work in goodjobwebdev-blip/saltwater on a fresh branch from current main.
 Implement T00 only. Add files only under tools/town-preview/.
-Read README.md and study the existing game colors and controls.
+Read README.md and docs/browser-testing.md. Match the game's colors and
+controls. You can use the repo's existing Playwright installation.
 Build a small standalone HTML/CSS/JS preview with reusable town generation
 and drawing code. No new dependencies, no production wiring or save writes.
 
@@ -129,10 +138,13 @@ door and open a quick menu only on arrival. Close at the doorway. Support
 pause, changing destination, and touch. No walkable interiors.
 
 Give both towns a tavern, shop and port master plus different specialty
-doors such as a shipyard or a church. Use clearly labeled sample services. Show where each exit leads.
+doors such as a shipyard or a church. Use clearly labeled sample services.
+Show where each exit leads.
 Verify determinism and route access from both entrances to every door
-across multiple seeds. Check desktop and phone layouts. Include local
-preview instructions, a test command and screenshots if available.
+across multiple seeds. Try desktop, touch portrait and touch landscape.
+Serve the preview separately because the game's browser test server only
+serves dist/. Include local instructions, a test command and screenshots
+if available.
 
 Run node tools/check.cjs and syntax-check added scripts. Leave dist, CI,
 shared tests and the main roadmap unchanged. Open a PR to main, leave it
