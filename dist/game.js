@@ -18,7 +18,7 @@ function restore(){
   try{
     let raw=localStorage.getItem(storageKey);
     if(raw){S=JSON.parse(raw);isles=world(S.seed);travelTip=!S.visited.length;
-      if(S.ashore){active=here();selectAll();paused=true}
+      if(S.ashore){prepareShore(true);selectAll();paused=true;discoverShore()}
       return;
     }
   }catch(e){saveOK=false}
@@ -158,29 +158,6 @@ function landPoint(i,p,level=2){
   }
   return {x:0,y:0};
 }
-function createEncounter(i){
-  const r=random(i.seed+7427),site=pick(r,['Rival captain','Coast guard','Smugglers','Reef raiders']);
-  const loot=[],foes=[];
-  // Guards gather at the main chest. Smaller finds may be safe to reach.
-  for(let k=0;k<(i.town?2:int(r,2,4));k++){
-    let p;
-    for(let j=0;j<100;j++){
-      p={x:int(r,-i.rx,i.rx),y:int(r,-i.ry,i.ry)};
-      if(i.z(p.x,p.y)>7&&loot.every(l=>dist(p,l)>20)&&dist(p,{x:0,y:0})>10)break;
-    }
-    const kind=k===0?'chest':pick(r,['cache','spring','cargo','castaway']);
-    loot.push({...landPoint(i,p,5),kind,gold:int(r,24,64),good:int(r,0,3),done:false});
-  }
-  if(!i.town){
-    const count=int(r,2,5);
-    for(let k=0;k<count;k++){
-      let p=landPoint(i,{x:loot[0].x+int(r,-10,10),y:loot[0].y+int(r,-10,10)},5);
-      p=freeSpot(i,p,[...foes,loot[0]],5.8);
-      foes.push({...p,hp:k?2:4,max:k?2:4,gun:k===0&&site!=='Coast guard',cool:r()+.8,route:[]});
-    }
-  }
-  return {loot,foes,site,alarmed:false};
-}
 function freeSpot(i,point,others,gap){
   const valid=p=>i.z(p.x,p.y)>=1.2&&others.every(o=>dist(o,p)>=gap);
   if(valid(point))return point;
@@ -193,21 +170,21 @@ function freeSpot(i,point,others,gap){
   return point;
 }
 function land(){
-  let i=here();if(!i)return;
-  active=i;S.ashore=true;shoreTip=true;travelTip=false;
-  let e=S.land[i.id]??=createEncounter(i);
-  let a=Math.atan2((S.ship.y-i.y)/i.ry,(S.ship.x-i.x)/i.rx);
-  let start=i.edge(a,5);
-  for(let k=0;k<16&&!e.alarmed&&e.foes.some(u=>dist(u,start)<33);k++){
-    start=i.edge(a+(k+1)*TAU/16,5);
-  }
-  start=landPoint(i,start,8);
+  if(!here())return;
+  prepareShore();
+  S.ashore=true;shoreTip=true;travelTip=false;paused=false;
+  const i=active,e=currentLand();
+  let start=copyPos(e.beach);
+  const unsafe=()=>e.foes.some(u=>u.hp&&dist(u,start)<51);
+  for(let k=0;k<32&&unsafe();k++)start=landPoint(i,i.edge(k*TAU/32,13),13);
+  for(const band of e.bands)if(!band.won)band.alert=false;
+  for(const f of e.foes)f.route=[];
   S.start=start;
   S.party.forEach((p,j)=>{
     let f=freeSpot(i,formation(start,j,S.party.length),S.party.slice(0,j),5.6);
-    Object.assign(p,f,{route:[],target:null,cool:.1+j*.1});
+    Object.assign(p,f,{route:[],target:null,cool:.1+j*.1,shield:false});
   });
-  selectAll();resetCamera();save();notify(i.name+'  /  '+(e.foes.some(f=>f.hp>0)?e.site+' ahead':'Quiet shores'),2.6);
+  selectAll();discoverShore();resetCamera();save();notify(i.name+' • Follow the trails',2.6);
 }
 function embark(lost=false){
   if(!active)return;
@@ -220,7 +197,7 @@ function embark(lost=false){
 }
 function formation(p,k,count){
   if(count===1||k===0)return landPoint(active,{x:p.x,y:p.y});
-  const a=(k-1)*TAU/(count-1),r=count>6?8:6;
+  const a=(k-1)*TAU/(count-1),r=count>6?10:7.5;
   return landPoint(active,{x:p.x+Math.cos(a)*r,y:p.y+Math.sin(a)*r});
 }
 function selectAll(){selected=S.party.map((m,j)=>j).filter(j=>S.party[j].hp>0)}
@@ -235,13 +212,16 @@ function landRoute(unit,p){
   return route(unit,p,(x,y)=>active.z(x,y)>=.4,{x:active.w,y:active.h},2);
 }
 function order(p,multi=false){
-  const e=S.land[active.id],mate=near(p,alive()),foe=near(p,e.foes.filter(f=>f.hp>0)),chest=near(p,e.loot.filter(l=>!l.done));
+  const e=S.land[active.id],mate=near(p,alive()),foe=near(p,e.foes.filter(f=>f.hp>0&&inSight(f))),chest=near(p,e.loot.filter(l=>l.seen&&!l.done));
+  if(chest&&dist(p,chest)<5&&chest.deferred&&alive().some(m=>dist(m,chest)<9)){
+    beginEncounter(e,chest);return;
+  }
   if(mate&&dist(mate,p)<4&&(!foe||dist(mate,p)<=dist(foe,p))){
     selectUnit(S.party.indexOf(mate),multi);return;
   }
   const attack=foe&&dist(foe,p)<6&&(!chest||dist(foe,p)<dist(chest,p));
   if(attack)p=foe;
-  else if(chest&&dist(chest,p)<7)p=chest;
+  else if(chest&&dist(chest,p)<8){p=chest;chest.deferred=false}
   else if(active.z(p.x,p.y)<-4){notify('Choose a spot on the island.');return}
   shoreTip=false;
   selected.forEach((id,j)=>{
@@ -249,7 +229,7 @@ function order(p,multi=false){
     m.target=attack?e.foes.indexOf(foe):null;
     m.route=landRoute(m,attack?foe:formation(p,j,selected.length));m.pathAge=0;
   });
-  save();updateHUD();
+  resetCamera(false);save();updateHUD();
 }
 function findLoot(l){
   l.done=true;S.treasure++;
@@ -270,28 +250,30 @@ function shoreTick(dt){
   const e=S.land[active.id],foes=e.foes.filter(f=>f.hp>0),pals=alive();
   fx=fx.filter(f=>(f.life-=dt)>0);
   if(!pals.length){embark(true);return}
-  if(!e.alarmed&&foes.some(f=>pals.some(p=>dist(p,f)<25))){
-    e.alarmed=true;log('Skirmish with '+e.site.toLowerCase()+' on '+active.name+'.');notify(e.site+' attacking!',2);
-  }
+  discoverShore();
+  if(patrols(e,pals,dt))return;
+  const hostile=foes.filter(f=>e.bands[f.group].alert);
   function act(m,targets,bad){
     if(m.hp<=0)return;
     m.cool=Math.max(0,m.cool-dt);m.pathAge=(m.pathAge||0)+dt;
     let focus=bad?null:e.foes[m.target];
     if(focus&&focus.hp<=0){m.target=null;m.route=[];focus=null}
     let target=focus||near(m,targets.filter(v=>v.hp>0));
-    const range=m.gun?21:6,canHit=target&&dist(m,target)<=range;
+    const range=m.gun?GUN_RANGE:6,canHit=target&&dist(m,target)<=range;
     if((bad||focus)&&target){
       if(canHit)m.route=[];
       else if(!m.route.length||m.pathAge>.48){m.route=landRoute(m,target);m.pathAge=0}
     }
-    if(!bad||target)walk(m,dt*(bad?6:11));
-    if(canHit&&!m.cool&&(!bad||e.alarmed)){
+    if(!bad||target)walk(m,dt*(bad?8:19));
+    if(canHit&&!m.cool&&(bad||e.bands[target.group].alert)){
       m.cool=m.gun?(bad?2.45:1.55):(bad?1.8:1.03);
-      target.hp=Math.max(0,target.hp-1);
-      fx.push({x:m.x,y:m.y,tx:target.x,ty:target.y,gun:m.gun,life:.27,bad});
-      if(!target.hp&&!bad&&e.foes.every(f=>!f.hp)){
-        S.gold+=28;S.wins++;log('Won a skirmish on '+active.name+'.');notify('Coast clear! +28 gold');
-      }
+      const covered=bad&&m.gun&&sheltered(target);
+      const blocked=covered&&!target.shield;
+      if(covered)target.shield=!target.shield;
+      const flank=!bad&&!m.gun&&flanking(m,target);
+      if(!blocked)target.hp=Math.max(0,target.hp-(flank?2:1));
+      fx.push({x:m.x,y:m.y,tx:target.x,ty:target.y,gun:m.gun,life:flank?.55:.27,bad,blocked,flank});
+      if(!target.hp&&!bad)victory(e,target.group);
       if(!target.hp&&bad){
         selected=selected.filter(j=>S.party[j].hp>0);
         if(!selected.length)selectAll();
@@ -301,7 +283,7 @@ function shoreTick(dt){
     }
   }
   for(const m of pals)act(m,foes,false);
-  if(e.alarmed)for(const m of foes)act(m,pals,true);
+  for(const m of hostile)act(m,pals,true);
   // Keep stationary fighters individually selectable even in a melee.
   const fighters=[...pals,...foes];
   for(let j=1;j<fighters.length;j++)for(let k=0;k<j;k++){
@@ -314,8 +296,18 @@ function shoreTick(dt){
       if(unit.route.length===0&&active.z(unit.x+dx*f,unit.y+dy*f)>1){unit.x+=dx*f;unit.y+=dy*f}
     }
   }
-  for(const l of e.loot)if(!l.done&&pals.some(p=>p.hp>0&&dist(p,l)<5.4)){
-    if(l.kind==='chest'&&foes.some(f=>f.hp>0&&dist(f,l)<14))continue;
+  if(!alive().length){embark(true);return}
+  for(const l of e.loot){
+    if(l.done)continue;
+    const distance=dist(near(l,alive()),l);
+    if(l.deferred&&distance>12)l.deferred=false;
+    if(distance>6||l.deferred)continue;
+    if(scenes[l.kind]){
+      if(hostile.some(f=>f.hp>0&&inSight(f)))continue;
+      beginEncounter(e,l);return;
+    }
+    if(l.kind==='chest'&&e.bands[0]&&!e.bands[0].won)continue;
+    if(l.kind==='patrol'&&e.bands.some(b=>!b.won&&dist(l,b.home)<1))continue;
     findLoot(l);
   }
   if(!alive().length)embark(true);
@@ -340,10 +332,12 @@ function updateHUD(){
   markup($('#pause'),ico(paused?'play':'pause'));$('#pause').ariaLabel=paused?'Resume':'Pause';$('#pause').title=paused?'Resume (Space)':'Pause (Space)';
   markup($('#notices'),(paused?button('pause',active?'Paused • Give orders or resume':'Paused • Resume','paused'):'')+(notice?'<div>'+notice+'</div>':''));
   let hint='',controls='';
+  $('[data-do=chart]').title=active?'Island map (M)':'Sea chart (M)';
+  $('[data-do=chart]').ariaLabel=active?'Island map':'Sea chart';
   if(active){
     const members=S.party.map((m,j)=>button('select-'+j,'<span><i style="--c:'+(j?'#53d4ff':'#ffce42')+'"></i>'+ico(m.gun?'gun':'sword')+'</span><div class="hp"><b style="width:'+100*m.hp/m.max+'%"></b></div>','unit'+(selected.includes(j)?' selected':''),!m.hp,(j?'':'Captain ')+m.name+' • '+m.hp+' HP • '+(m.gun?'Pistol':'Cutlass'))).join('');
-    controls=(shoreTip?'<div class="legend">Pick a dot, then tap land to move or red to attack. Search the X marks.</div>':'')+
-      '<div class="bar plank">'+button('all','All',selected.length===alive().length?'gold':'soft',false,'Select all crew')+members+button('embark','Board ship','soft')+'</div>';
+    controls=battleInfo()+(shoreTip?'<div class="legend">Follow trails to ? and X. Tap the map to scout.</div>':'')+
+      '<div class="bar plank">'+button('all','All',selected.length===alive().length?'gold':'soft',false,'Select all crew')+members+button('hold','Hold','soft',false,'Stop and defend in place')+button('embark','Board ship','soft')+'</div>';
   }else if(here()){
     let i=here();
     hint='<div class="bar plank"><div class="loc">'+ico(i.town?'anchor':'palm')+i.name+'</div>'+
@@ -396,9 +390,9 @@ function journal(){
 function guide(){
   return '<h2>At sea</h2><p>Click water to sail or an island to drop anchor. Click a tiny palm sandbar to search for flotsam. Drag to look around. The compass centers your ship. Use the chart to plot longer routes.</p>'+
     '<h2>Build your fortune</h2><p>Anchor symbols mark ports. Buy local specialties and sell them where demand is high. Jobs pay for deliveries and dock work. A day passes after a long crossing, shore visit or night at the inn.</p>'+
-    '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Reach an X to search it. Defeat any nearby guards to open the treasure.</p>'+
-    '<p>Pistols fire at range. A sailor with a cutlass can chase a target you select. Wounded sailors recover at an inn. Losing the whole party costs 10% of your gold.</p>'+
-    '<h2>Controls</h2><p>Space pauses time so you can issue orders ashore. Use 1–8 to select a sailor, Shift to group them, A for all, M for the chart, L for the log and Esc to close.</p><div class="line">'+button('close','Back to voyage','gold')+'</div>';
+    '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow footpaths to ? encounters and X finds. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
+    '<p>A fight pauses when a new group engages. The dashed circles show your pistol range and red circles show enemy range. Position sailors in a shield circle to block every other incoming shot. Hold stops the selected crew so they defend in place. Attack with a cutlass while a second sailor covers the far side to deal double damage. Select an enemy to pursue them. Wounded sailors recover at an inn. Losing the whole party costs 10% of your gold.</p>'+
+    '<h2>Controls</h2><p>Space pauses time so you can issue orders ashore. Use 1–8 to select a sailor, Shift to group them, A for all, H to hold, M for the chart, L for the log and Esc to close.</p><div class="line">'+button('close','Back to voyage','gold')+'</div>';
 }
 function closeModal(){
   $('#backdrop').hidden=true;modal='';if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});else ocean.focus({preventScroll:true});updateHUD();
@@ -420,7 +414,13 @@ function show(mode){
   }
   if(mode==='log'){title="Captain's log";html=journal()}
   if(mode==='guide'){title='How to play';img='map';html=guide()}
-  if(mode==='chart'){
+  if(mode==='encounter'){
+    const event=currentLand().loot[S.event];title=scenes[event.story||event.kind][0];img='palm';html=encounterHTML();
+  }
+  if(mode==='chart'&&active){
+    title=active.name;img='map';
+    html='<small>Tap land to send the selected sailors there. Gold marks a discovery, white marks your landing and shields mark cover.</small><canvas id="chart" width="810" height="520" aria-label="Island chart"></canvas><div id="chartInfo"></div>';
+  }else if(mode==='chart'){
     title='Sea chart';img='map';selectedPort=S.job?.id??null;
     html='<small>Choose a coast to plot a route. Gold anchors mark ports. Uncharted islands are marked with a question mark.</small><canvas id="chart" width="810" height="520" aria-label="World chart"></canvas><div id="chartInfo"></div>';
   }
@@ -437,7 +437,7 @@ function show(mode){
   box.innerHTML='<header>'+ico(img)+'<h1 id="modal-title">'+title+'</h1>'+button('close','x','close',false,'Close')+'</header>'+html;
   icons(box);$('#backdrop').hidden=false;
   box.scrollTop=old===mode?previous:0;
-  if(mode==='chart')drawChart();
+  if(mode==='chart'){if(active)drawLocalChart();else drawChart()}
   if(old!==mode)box.querySelector('.close').focus({preventScroll:true});
 }
 function pause(){
@@ -457,8 +457,10 @@ function action(cmd,shift){
     case 'stop':S.ship.route=[];S.goal=null;S.shoal=null;save();updateHUD();break;
     case 'land':land();break;
     case 'embark':embark();break;
-    case 'all':selectAll();updateHUD();break;
-    case 'select':selectUnit(j,shift);break;
+    case 'all':selectAll();resetCamera(false);updateHUD();break;
+    case 'select':selectUnit(j,shift);resetCamera(false);break;
+    case 'hold':holdPosition();break;
+    case 'choose':chooseEvent(k);break;
     case 'plot':closeModal();sail(null,isles[selectedPort]);break;
     case 'port':tab=S.job?.id===S.moor?'Jobs':'Market';portMsg='';show('port');break;
     case 'tab':tab=k;portMsg='';show('port');$('#panel').scrollTop=0;break;
@@ -492,8 +494,9 @@ document.addEventListener('keydown',e=>{
   if(k==='+'||k==='=')zoomBy(1.22);
   if(k==='-')zoomBy(1/1.22);
   if(active){
-    if(k==='a'){selectAll();updateHUD()}
-    if(/^[1-8]$/.test(k))selectUnit(Number(k)-1,e.shiftKey);
+    if(k==='a'){selectAll();resetCamera(false);updateHUD()}
+    if(/^[1-8]$/.test(k)){selectUnit(Number(k)-1,e.shiftKey);resetCamera(false)}
+    if(k==='h')holdPosition();
   }
 });
 window.addEventListener('pagehide',save);

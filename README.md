@@ -12,7 +12,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory dist
 
 Open [Saltwind on localhost](http://127.0.0.1:8000/). Use the same address and browser profile between sessions to resume the same voyage. A local copy starts with its own save, separate from the hosted game.
 
-## First playable version
+## The voyage
 
 - A world number determines a finite archipelago, including coastlines, town locations, island names, hidden finds and defenders. Four nearby islands are charted at the start. A new world number gives a fresh voyage.
 - Click a destination to set sail. The ship navigates around the main islands. Drag to explore the map, use the compass to recenter or pick a long route on the sea chart.
@@ -21,6 +21,14 @@ Open [Saltwind on localhost](http://127.0.0.1:8000/). Use the same address and b
 - Discoveries, treasure, health, cargo, coins and the current job persist in the active browser. One local save slot holds a single voyage. A new voyage replaces that save. Reusing the number restores the initial world layout.
 
 This prototype abstracts port life into menus. Rival captains lead shore encounters. There are no naval battles or independent ship economies yet. Small palm sandbars offer a single search from the ship.
+
+## Jungle expeditions
+
+Going ashore expands the same coastline to three times its chart width and height. A trail from the beach leads to a camp. Each island has its own mix of traders, hidden cargo, guarded ruins, castaways and other discoveries. The crew uncovers ground as it travels. Tap the inset map or press M to send the selection across the island. Question marks signal choices. X marks a find. Walk away from an encounter to leave it for another visit.
+
+Fights pause when a new enemy band engages. White dashed circles show the selected crew’s weapon range and red circles show enemy range. Group orders move the crew together. Hold stops movement and keeps attacking enemies within range. Shield circles block alternate incoming pistol shots. Send a cutlass wielder to the opposite side of an enemy within another sailor’s reach to deal double damage.
+
+Revisiting an island keeps decisions, cleared sites, explored ground and defeated enemies. Existing saves are upgraded when first visiting the expanded shore. A saved landing resumes paused.
 
 ## Source and controls
 
@@ -31,11 +39,12 @@ The static game is in `dist`. It uses ordinary JavaScript, an HTML canvas and on
 | Click or tap | Sail, select a crew member, move or attack |
 | Drag | Look around |
 | Space | Pause or resume |
-| M / L | Sea chart or log |
+| M / L | Sea or island chart, or log |
 | 1 through 8 | Select one crew member |
 | Shift + selection | Add or remove a crew member |
 | A | Select all healthy crew |
+| H | Hold the selected sailors in place |
 | Plus / minus | Zoom |
 | Esc | Close a panel or pause |
 
-Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, navigation to treasure sites, port jobs, orders, fighting and persistence. The tests use small stubs for display and storage and run independently of the browser.
+Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, navigation to treasure sites, port jobs, encounter outcomes, tactical orders, fighting and save migration. The tests use small stubs for display and storage and run independently of the browser.

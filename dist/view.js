@@ -35,7 +35,7 @@ function resize(){
 function resetCamera(resetZoom=true){
   follow=true;
   if(resetZoom){zoom=1;seaZoom=1;updateZoom()}
-  if(!active)cam={x:S.ship.x,y:S.ship.y};else cam={x:active.x,y:active.y};
+  if(!active)cam={x:S.ship.x,y:S.ship.y};else cam={x:active.x+lead().x,y:active.y+lead().y};
 }
 function zoomBy(f){
   if(active)zoom=clamp(zoom*f,.68,2.4);
@@ -51,8 +51,13 @@ function measure(){
   baseY=height*.5;
   if(active){
     baseY=height*.49+(width<790?12:0);
-    scale=Math.max(1.7,Math.min(width/(active.rx*2.6+22),(height-125)/(active.ry*2.65+18)))*zoom;
-    if(follow){cam.x=active.x;cam.y=active.y}
+    scale=clamp(Math.min(width/217,height/145),3.35,6.6)*zoom;
+    if(follow){
+      const p=lead();
+      const pushX=clamp(p.x/active.rx,-1,1)*Math.min(42,width/scale*.19);
+      const pushY=clamp(p.y/active.ry,-1,1)*Math.min(25,height/scale*.14);
+      cam.x=active.x+p.x-pushX;cam.y=active.y+p.y-pushY;
+    }
   }else{
     scale=Math.max(1.16,Math.min(width/582,height/350))*seaZoom;
     if(width<760&&height>width)scale=clamp(width/418,.84,1.75)*seaZoom;
@@ -97,6 +102,7 @@ function backdrop(){
       }
     }
   }
+  if(active)return;
   for(const d of decor)if(Math.abs(d.x-cam.x)<width/scale*.5+30&&Math.abs(d.y-cam.y)<height/scale*.6+30)stamp(d.c,d.x-29,d.y-29);
   ctx.lineWidth=2;ctx.strokeStyle='#a1e6e9a1';ctx.setLineDash([6,7]);
   ctx.strokeRect(X(-W),Y(-H),W*scale*2,H*scale*2);ctx.setLineDash([]);
@@ -169,19 +175,32 @@ function circle(x,y,r,fill,stroke,w=2){
 }
 function shoreView(){
   const i=active,e=S.land[i.id],sx=p=>X(i.x+p.x),sy=p=>Y(i.y+p.y),r=clamp(scale*2.1,7,13);
-  for(let l of e.loot)if(!l.done){
+  zones(i,e,sx,sy);
+  for(let l of e.loot)if(!l.done&&l.seen){
     let x=sx(l),y=sy(l);
-    circle(x,y,r*1.45,'#332823de','#ffdd75');
-    textStyle(Math.round(r*1.9));ctx.fillStyle='#ffda65';ctx.fillText('X',x+1,y+1);
+    const pick=scenes[l.kind],size=Math.max(14,r*1.42);
+    circle(x,y,size,pick?'#123444':'#332823',l.marked?'#fffbd9':'#ffdd75',l.marked?3:2);
+    textStyle(Math.round(size*1.34));ctx.fillStyle='#ffda65';ctx.fillText(pick?'?':'X',x+1,y+1);
   }
-  for(let j of selected)drawCourse(S.party[j],i,'#fbffea');
+  for(let j of selected){
+    const m=S.party[j];
+    if(m===lead()||selected.length<=2||m.target!==lead().target)drawCourse(m,i,'#fbffea');
+    const target=e.foes[m.target];
+    if(target&&target.hp&&inSight(target))circle(sx(target),sy(target),r+5,null,'#ffec82',2);
+  }
   for(let f of fx){
+    if(f.flank){
+      const x=X(i.x+f.tx),y=Y(i.y+f.ty)-30-(.55-f.life)*36;
+      textStyle(17);ctx.fillStyle='#132436';ctx.fillText('Flank!',x+2,y+2);ctx.fillStyle='#ffdc76';ctx.fillText('Flank!',x,y);
+      if(f.life<=.3)continue;
+    }
     ctx.strokeStyle=f.bad?'#ff8b67':'#fffa8a';ctx.lineWidth=f.gun?3:5;
     ctx.beginPath();ctx.moveTo(sx(f),sy(f));ctx.lineTo(X(i.x+f.tx),Y(i.y+f.ty));ctx.stroke();
-    circle(X(i.x+f.tx),Y(i.y+f.ty),f.life*33,'#fff9d6');
+    circle(X(i.x+f.tx),Y(i.y+f.ty),Math.min(.27,f.life)*33,'#fff9d6');
+    if(f.blocked)shieldAt(ctx,X(i.x+f.tx),Y(i.y+f.ty)-20,16);
   }
   function dot(m,j,bad){
-    if(!m.hp)return;
+    if(!m.hp||bad&&!inSight(m))return;
     const x=sx(m),y=sy(m),color=bad?'#ff584b':j?'#53d4ff':'#ffce42';
     circle(x,y+3,r+1,'#0c251880');
     if(!bad&&selected.includes(j))circle(x,y,r+3.5,null,'#fffbe0',2.5);
@@ -191,24 +210,26 @@ function shoreView(){
       box(ctx,'#1a2636',x-r-1,y-r-10,Math.round(r*2+2),5);
       box(ctx,bad?'#ff7562':'#a8ee84',x-r,y-r-9,Math.ceil(r*2*m.hp/m.max),3);
     }
-    if(bad&&j===0){textStyle(14);ctx.fillStyle='#fff9bf';ctx.fillText('!',x,y-r-18)}
+    if(!bad&&sheltered(m))shieldAt(ctx,x+r,y+r,7);
+    if(bad&&m.max===4){textStyle(14);ctx.fillStyle='#fff9bf';ctx.fillText('!',x,y-r-18)}
   }
   e.foes.forEach((m,j)=>dot(m,j,true));
   for(let j=S.party.length-1;j>=0;j--)dot(S.party[j],j,false);
+  islandMap($('#localMap'));
+  const tally=mapLabel();if($('#tally').textContent!==tally)$('#tally').textContent=tally;
+
 }
 function draw(){
   measure();backdrop();tags.length=0;
+  if(active){drawForest();shoreView();return}
   let visible=[];
   for(const i of isles){
     if(Math.abs(i.x-cam.x)>width/(2*scale)+i.w||Math.abs(i.y-cam.y)>height/(2*scale)+i.h+32)continue;
-    if(active&&active!==i)continue;
     visible.push(i);i.img??=islandArt(i);
     stamp(i.img,i.x-i.w,i.y-i.h);
   }
   flock();
-  if(!active){
-    visible.forEach(seaTag);vessel();
-  }else shoreView();
+  visible.forEach(seaTag);vessel();
 }
 function drawChart(){
   const chart=$('#chart'),c=chart.getContext('2d'),x=p=>(p.x+W)/2,y=p=>(p.y+H)/2;
@@ -256,8 +277,8 @@ ocean.addEventListener('pointermove',e=>{
     let dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     if(Math.hypot(dx,dy)>6||drag.moved){
       follow=false;drag.moved=true;
-      cam.x=clamp(drag.cx-dx/scale,active?active.x-active.rx:-W,active?active.x+active.rx:W);
-      cam.y=clamp(drag.cy-dy/scale,active?active.y-active.ry:-H,active?active.y+active.ry:H);
+      cam.x=clamp(drag.cx-dx/scale,active?active.x-active.rx*1.22:-W,active?active.x+active.rx*1.22:W);
+      cam.y=clamp(drag.cy-dy/scale,active?active.y-active.ry*1.22:-H,active?active.y+active.ry*1.22:H);
       ocean.style.cursor='grabbing';
     }
   }else{
