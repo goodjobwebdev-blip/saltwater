@@ -272,12 +272,7 @@ function firingLines(m,visible,focus,sx,sy){
   }
   ctx.restore();
 }
-function zones(i,e,sx,sy){
-  for(const p of e.cover)if(p.seen){
-    circle(sx(p),sy(p),COVER*scale,'#38d9b636','#a5efce',2);
-    shieldAt(ctx,sx(p)-COVER*scale,sy(p),clamp(2*scale,8,14));
-  }
-  if(!paused)return;
+function tacticalLines(e,sx,sy){
   const visible=e.foes.filter(inSight),patrol=visible.filter(f=>!e.bands[f.group].alert);
   if(patrol.length){
     detectionEdge(patrol,sx,sy,PATROL_SIGHT.open,'#ffda73');
@@ -293,7 +288,25 @@ function zones(i,e,sx,sy){
     if(m.gun||selected.length===1)circle(sx(m),sy(m),scale*(m.gun?GUN_RANGE:6),'#3dddee0f','#c3fffad9',2);
   }
   ctx.setLineDash([]);
-  if(selected.length===1&&lead().gun)firingLines(lead(),visible,e.foes[lead().target],sx,sy);
+  for(const j of selected){
+    const m=S.party[j],focus=e.foes[m.target];
+    if(!m.gun)continue;
+    if(selected.length===1)firingLines(m,visible,focus,sx,sy);
+    else if(visible.includes(focus))firingLines(m,[focus],focus,sx,sy);
+  }
+}
+function zones(i,e,sx,sy){
+  for(const p of e.cover)if(p.seen){
+    circle(sx(p),sy(p),COVER*scale,'#38d9b636','#a5efce',2);
+    shieldAt(ctx,sx(p)-COVER*scale,sy(p),clamp(2*scale,8,14));
+  }
+  if(paused)tacticalLines(e,sx,sy);
+  const r=clamp(scale*2.1,7,13);
+  for(const m of S.party)if(m.hp&&m.holdFire){
+    const x=sx(m)-r-7,y=sy(m)-r;
+    box(ctx,'#112337',x-7,y-7,14,14);
+    box(ctx,'#ffda73',x-4,y-4,3,8);box(ctx,'#ffda73',x+1,y-4,3,8);
+  }
 }
 function islandMap(canvas,large=false){
   const i=active,e=currentLand(),c=canvas.getContext('2d');

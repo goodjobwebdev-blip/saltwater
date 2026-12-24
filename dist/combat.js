@@ -59,6 +59,19 @@ function autoTarget(m,targets){
   return exposed||near(m,living);
 }
 
+// After firing at a pistol, duck behind real stone for part of one reload.
+// One successful retreat per landing. Failed searches wait for another shot.
+function seekCover(m,threat){
+  if(m.coverTime!=null||!active.obstacles.length)return;
+  for(let d=4;d<=12;d+=4)for(let k=0;k<16;k++){
+    const a=k*TAU/16,p={x:m.x+d*Math.cos(a),y:m.y+d*Math.sin(a)};
+    if(active.obstacles.some(o=>onStone(p,o,1))||!shotBlocker(threat,p))continue;
+    if(!shoreClear(active,m,p))continue;
+    m.route=[p];m.coverTime=ENEMY_RELOAD-.25;
+    return;
+  }
+}
+
 // Search short straight walks, nearest first. Never run the island route
 // solver inside this loop or choose the top of a rock as a firing position.
 function firingStep(m,target){

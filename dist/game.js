@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s), ocean=$('#ocean');
 const storageKey='saltwind-v1',goods=['Timber','Coffee','Spices','Pearls'],bases=[8,13,22,32],capacity=24;
 let S,isles,active=null,selected=[],paused=false,modal='',tab='Market',lastFocus,saveOK=true;
 let notice='',until=0,travelTip=true,shoreTip=true,fx=[],portMsg='',selectedPort=null;
-let lastBattleInfo='';
+let lastBattleInfo='',grouping=false;
 const labels=['Sol','Kit','Bo','Nell','Pip','Mar','Juno','Rey','Finn','Lux','Uma','Tess','Ada'];
 const hired=(j,gun=false)=>({name:labels[j],gun,hp:j?3:5,max:j?3:5});
 const cargo=()=>S.cargo.reduce((a,b)=>a+b,0);
@@ -197,11 +197,11 @@ function land(){
     ||(i.river&&(!i.river.dry(start,12)||!landRoute(start,e.beach).length));
   for(let k=0;k<32&&unsafe();k++)start=landPoint(i,i.edge(k*TAU/32,13),13);
   for(const band of e.bands)if(!band.won)band.alert=false;
-  for(const f of e.foes){f.route=[];f.pathAge=REPATH_DELAY}
+  for(const f of e.foes){f.route=[];f.pathAge=REPATH_DELAY;delete f.coverTime}
   S.start=start;
   S.party.forEach((p,j)=>{
     let f=freeSpot(i,formation(start,j,S.party.length),S.party.slice(0,j),5.6);
-    Object.assign(p,f,{route:[],target:null,cool:.1+j*.1,shield:false,holding:false});
+    Object.assign(p,f,{route:[],target:null,cool:.1+j*.1,shield:false,holding:false,holdFire:false,prepared:false});
   });
   selectAll();discoverShore();resetCamera();save();notify(i.name+' • Follow the trails',2.6);
 }
@@ -228,7 +228,7 @@ function formation(p,k,count){
   }
   return landPoint(active,{x:p.x+Math.cos(a)*r,y:p.y+Math.sin(a)*r});
 }
-function selectAll(){selected=S.party.map((m,j)=>j).filter(j=>S.party[j].hp>0)}
+function selectAll(){grouping=false;selected=S.party.map((m,j)=>j).filter(j=>S.party[j].hp>0)}
 function selectUnit(j,multi=false){
   if(!S.party[j]?.hp)return;
   if(!multi)selected=[j];
@@ -270,7 +270,7 @@ function order(p,multi=false){
     beginEncounter(e,chest);return;
   }
   if(mate&&dist(mate,p)<4&&(!foe||dist(mate,p)<=dist(foe,p))){
-    selectUnit(S.party.indexOf(mate),multi);return;
+    selectUnit(S.party.indexOf(mate),multi||grouping);return;
   }
   const attack=foe&&dist(foe,p)<6&&(!chest||dist(foe,p)<dist(chest,p));
   if(attack)p=foe;
@@ -278,19 +278,28 @@ function order(p,multi=false){
   else if(active.z(p.x,p.y)<-4){notify('Choose a spot on the island.');return}
   else if(active.river?.tile(p.x,p.y)===DEEP){notify('Deep water • Find a bridge or ford.',1.8);return}
   shoreTip=false;
+  let engage=false;
   selected.forEach((id,j)=>{
     let m=S.party[id];if(m.hp<=0)return;
+    if(attack&&m.holdFire){
+      // Replace a pursuit, but keep a manual move or Hold in force.
+      if(m.target!=null&&!m.prepared)m.route=[];
+      m.target=e.foes.indexOf(foe);m.prepared=true;return;
+    }
     if(attack&&m.gun){
-      m.target=e.foes.indexOf(foe);m.holding=false;
+      m.target=e.foes.indexOf(foe);m.holding=false;m.prepared=false;engage=true;
       pursue(m,foe,true);return;
     }
     let path=landRoute(m,attack?foe:formation(p,j,selected.length));
     if(!path.length&&!attack&&j)path=landRoute(m,landPoint(active,copyPos(p)));
     if(!path.length){notify('No clear path there.',1.8);return}
-    m.target=attack?e.foes.indexOf(foe):null;
+    if(attack||!m.holdFire||!m.prepared){
+      m.target=attack?e.foes.indexOf(foe):null;m.prepared=false;
+    }
+    if(attack)engage=true;
     m.route=path;m.pathAge=0;m.holding=false;
   });
-  if(attack)alertBand(foe.group);
+  if(engage)alertBand(foe.group);
   resetCamera(false);save();updateHUD();
 }
 function findLoot(l){
@@ -299,7 +308,7 @@ function findLoot(l){
   if(l.kind==='spring'){
     S.party.forEach(m=>m.hp=m.max);msg='Fresh spring! All crew healed.';
   }else if(l.kind==='castaway'&&S.party.length<8){
-    let m=hired(S.party.length);S.party.push({...m,x:l.x,y:l.y,cool:0,route:[],target:null});msg=m.name+' joined your crew!';
+    let m=hired(S.party.length);S.party.push({...m,x:l.x,y:l.y,cool:0,route:[],target:null,holdFire:false});msg=m.name+' joined your crew!';
   }else if(l.kind==='cargo'&&cargo()<capacity){
     let count=Math.min(capacity-cargo(),3);S.cargo[l.good]+=count;msg='Recovered '+count+' '+goods[l.good].toLowerCase()+'.';
   }else{
@@ -313,17 +322,34 @@ function shoreTick(dt){
   const e=S.land[active.id],foes=e.foes.filter(f=>f.hp>0),pals=alive();
   fx=fx.filter(f=>(f.life-=dt)>0);
   if(!pals.length){embark(true);return}
+  // Commit a deliberate volley together, before patrols move. A second
+  // encounter pause here would consume the first tick after resuming.
+  for(const m of pals)if(m.prepared&&!m.holdFire){
+    const f=e.foes[m.target];
+    if(!f||!inSight(f)){m.target=null;m.prepared=false;continue}
+    if(!e.bands[f.group].alert)alertBand(f.group,null,false);
+    // Keep an explicit route ahead of pursuit until the sailor arrives.
+    if(!m.route.length)m.prepared=false;
+  }
   if(patrols(e,pals,dt))return;
   const hostile=foes.filter(f=>e.bands[f.group].alert),visible=hostile.filter(inSight);
   function act(m,targets,bad){
     if(m.hp<=0)return;
     m.cool=Math.max(0,m.cool-dt);m.pathAge=(m.pathAge??REPATH_DELAY)+dt;
     let focus=bad?null:e.foes[m.target];
-    if(focus&&focus.hp<=0){m.target=null;m.route=[];focus=null}
+    if(focus&&focus.hp<=0){
+      if(!m.prepared)m.route=[];
+      m.target=null;m.prepared=false;focus=null;
+    }
+    if(!bad&&m.holdFire){
+      walkShore(m,dt*19*shorePace(m));
+      return;
+    }
     // Keep the last known route, but don't track a hidden opponent.
     if(focus&&!visible.includes(focus))focus=null;
     let target=focus||autoTarget(m,targets);
-    if((bad||focus)&&target)pursue(m,target);
+    if(bad&&m.coverTime>0)m.coverTime=Math.max(0,m.coverTime-dt);
+    else if(target&&(bad||focus&&!m.holding&&!m.prepared))pursue(m,target);
     // Movement orders take precedence. Check the actual firing position
     // after walking, including a step around the edge of a rock.
     if(m.route.length&&(!bad||target)){
@@ -338,6 +364,7 @@ function shoreTick(dt){
       const flank=!bad&&!m.gun&&flanking(m,target);
       if(!blocked)target.hp=Math.max(0,target.hp-(flank?2:1));
       fx.push({x:m.x,y:m.y,tx:target.x,ty:target.y,foe:bad?m:target,gun:m.gun,life:flank?.55:.27,bad,blocked,flank});
+      if(bad&&m.gun&&target.hp&&target.gun)seekCover(m,target);
       if(!target.hp&&!bad)victory(e,target.group);
       if(!target.hp&&bad){
         selected=selected.filter(j=>S.party[j].hp>0);
@@ -408,10 +435,19 @@ function updateHUD(){
   $('[data-do=chart]').title=active?'Island map (M)':'Sea chart (M)';
   $('[data-do=chart]').ariaLabel=active?'Island map':'Sea chart';
   if(active){
-    const members=S.party.map((m,j)=>button('select-'+j,'<span><i style="--c:'+(j?'#53d4ff':'#ffce42')+'"></i>'+ico(m.gun?'gun':'sword')+'</span><div class="hp"><b style="width:'+100*m.hp/m.max+'%"></b></div>','unit'+(selected.includes(j)?' selected':''),!m.hp,(j?'':'Captain ')+m.name+' • '+m.hp+' HP • '+(m.gun?'Pistol':'Cutlass'))).join('');
+    const members=S.party.map((m,j)=>button('select-'+j,
+      '<span><i style="--c:'+(j?'#53d4ff':'#ffce42')+'"></i>'+ico(m.gun?'gun':'sword')+'</span><div class="hp"><b style="width:'+100*m.hp/m.max+'%"></b></div>',
+      'unit'+(selected.includes(j)?' selected':'')+(m.holdFire?' silent':''),!m.hp,
+      (j?'':'Captain ')+m.name+' • '+m.hp+' HP • '+(m.gun?'Pistol':'Cutlass')+(m.holdFire?' • Holding fire':''))).join('');
+    const held=selected.filter(j=>S.party[j].holdFire).length;
     lastBattleInfo=battleInfo();
     controls=(lastBattleInfo||(shoreTip?'<div class="legend">Speed • Tan trails 125% · Open 100% · Dark jungle 70%</div>':''))+
-      '<div class="bar plank">'+button('all','All',selected.length===alive().length?'gold':'soft',false,'Select all crew')+members+button('hold','Hold','soft',false,'Stop and defend in place')+button('embark','Board ship','soft')+'</div>';
+      '<div class="bar plank"><div class="squad">'+button('all','All',selected.length===alive().length?'gold':'soft',false,'Select all crew')+
+      button('group','+',grouping?'gold':'soft',false,grouping?'Finish group selection':'Add or remove sailors')+members+'</div>'+
+      '<div class="commands">'+button('hold','Hold','soft',false,'Hold position (H)')+
+      button('holdfire','Hold Fire','soft',held===selected.length,'Hold Fire (F)')+
+      button('openfire','Open Fire',held?'gold':'soft',!held,held===selected.length?'Open Fire (F)':'Open Fire')+
+      button('embark','Board ship','soft')+'</div></div>';
   }else if(here()){
     let i=here();
     hint='<div class="bar plank"><div class="loc">'+ico(i.town?'anchor':'palm')+i.name+'</div>'+
@@ -469,9 +505,11 @@ function guide(){
     '<h2>Scouting</h2><p>Send one sailor ahead and use Hold to watch. The crew shares sightings. A leaf marks a sailor in dense jungle. Pause to see how far guards can spot you. Gold dots mark their reach on open ground and trails. Inside the green dotted line they can spot you even in jungle. Your crew waits until spotted or ordered to attack.</p>'+
     '<h2>Clear shots</h2><p>Pause and select one sailor with a pistol. White dashes show your 34-unit reach and red dashes show enemy range. Up to three enemies in range get firing lines. Green means clear. An orange cross marks the first rock or ruin wall blocking fire in both directions.</p>'+
     '<p>Walk around the stone to shoot. Climb on top and you are exposed. Rivers, plants and small stones let shots through. A shield circle stops every other incoming pistol shot that gets past the rock.</p>'+
-    '<p>Tap a visible enemy to pursue and look for a clear angle. Each new band pauses the fight once. Hold defends in place. A gold ring fills as a pistol reloads, then turns into a mint dot. Your crew needs 1.55 seconds. Advance during the enemy’s 2.45-second reload.</p>'+
+    '<p>Tap a visible enemy to pursue and look for a clear angle. Hold stops movement. A gold ring fills as a pistol reloads, then turns into a mint dot. Your crew needs 1.55 seconds. An enemy may duck behind stone during a 2.45-second reload.</p>'+
+    '<h2>Ambushes</h2><p>Pause and select a sailor. Tap + to add or remove others, then + again to finish. Hold Fire marks them with two bars. They can move and reload but won’t shoot or swing a cutlass. Tap a visible foe to aim quietly. Guards can still spot you and pause the game.</p>'+
+    '<p>Select your shooters and choose Open Fire. Resume for a volley at visible targets. Hold keeps them in place. Sailors without a target defend against alerted foes.</p>'+
     '<p>Attack with a cutlass while another sailor covers the far side to deal double damage. A pistol needs a clear line to help. Wounded sailors recover at an inn. Losing the whole party costs 10% of your gold.</p>'+
-    '<h2>Controls</h2><p>Space pauses time so you can issue orders ashore. Use 1–8 to select a sailor, Shift to group them, A for all, H to hold, M for the chart, L for the log and Esc to close.</p><div class="line">'+button('close','Back to voyage','gold')+'</div>';
+    '<h2>Controls</h2><p>Space pauses time so you can issue orders ashore. Use 1–8 to select a sailor, Shift to group them, A for all, H to hold position, F to toggle fire orders, M for the chart, L for the log and Esc to close.</p><div class="line">'+button('close','Back to voyage','gold')+'</div>';
 }
 function closeModal(){
   $('#backdrop').hidden=true;modal='';if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});else ocean.focus({preventScroll:true});updateHUD();
@@ -537,8 +575,11 @@ function action(cmd,shift){
     case 'land':land();break;
     case 'embark':embark();break;
     case 'all':selectAll();resetCamera(false);updateHUD();break;
-    case 'select':selectUnit(j,shift);resetCamera(false);break;
+    case 'group':grouping=!grouping;notify(grouping?'Tap sailors to add or remove • + to finish':'Group selected',2);break;
+    case 'select':selectUnit(j,shift||grouping);resetCamera(false);break;
     case 'hold':holdPosition();break;
+    case 'holdfire':setHoldFire(true);break;
+    case 'openfire':setHoldFire(false);break;
     case 'choose':chooseEvent(k);break;
     case 'plot':closeModal();sail(null,isles[selectedPort]);break;
     case 'port':tab=S.job?.id===S.moor?'Jobs':'Market';portMsg='';show('port');break;
@@ -574,8 +615,10 @@ document.addEventListener('keydown',e=>{
   if(k==='-')zoomBy(1/1.22);
   if(active){
     if(k==='a'){selectAll();resetCamera(false);updateHUD()}
-    if(/^[1-8]$/.test(k)){selectUnit(Number(k)-1,e.shiftKey);resetCamera(false)}
+    const digit=e.code?.match(/^Digit([1-8])$/)?.[1]||k;
+    if(/^[1-8]$/.test(digit)){selectUnit(Number(digit)-1,e.shiftKey||grouping);resetCamera(false)}
     if(k==='h')holdPosition();
+    if(k==='f'&&!e.repeat)setHoldFire(selected.some(j=>!S.party[j].holdFire));
   }
 });
 window.addEventListener('pagehide',save);
