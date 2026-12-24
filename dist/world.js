@@ -72,7 +72,7 @@ function world(seed){
 }
 // Route on a coarse grid only if the direct crossing is obstructed.
 // Diagonal moves use Euclidean cost. Visibility cleanup removes unnecessary turns.
-function route(start,end,ok,bounds,step,clear){
+function route(start,end,ok,bounds,step,clear,budget=Infinity){
   function visible(a,b){
     if(clear)return clear(a,b);
     let count=Math.ceil(dist(a,b)/(step*.4));
@@ -103,7 +103,8 @@ function route(start,end,ok,bounds,step,clear){
   }
   add({x:start.x,y:start.y,g:0,score:0});
   let best=start;
-  while(heap.length){
+  while(heap.length&&budget>0){
+    budget--;
     let p=pop();
     if(dist(p,end)<dist(best,end))best=p;
     if(dist(p,end)<step*1.5&&visible(p,end)){best={x:end.x,y:end.y,prev:p};break}

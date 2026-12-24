@@ -1,18 +1,26 @@
 "use strict";
 // Shore positions use a finer scale than the chart. Interpolating the survey
 // preserves the old bays, peninsulas and saved positions on the large map.
-const SHORE=3, LANDMARK_SIGHT=63, COVER=12;
+const LEGACY_SCALE=3, LANDMARK_SIGHT=63, COVER=12;
 const CREW_SIGHT={open:63,jungle:42}, PATROL_SIGHT={open:41,jungle:20};
+// The save schema (version 2) predates generator versions. A missing record
+// means a fresh landing, but a missing *field* means the original shore.
+function newShoreSpec(){return {generation:2,shoreScale:6}}
+function shoreSpec(base){
+  const e=S.land[base.id];
+  return e?{generation:e.generation??1,shoreScale:e.shoreScale??LEGACY_SCALE}:newShoreSpec();
+}
 function shoreIsland(base){
-  const i={...base,rx:base.rx*SHORE,ry:base.ry*SHORE,w:base.w*SHORE,h:base.h*SHORE,img:null};
+  const {generation,shoreScale}=shoreSpec(base);
+  const i={...base,generation,shoreScale,rx:base.rx*shoreScale,ry:base.ry*shoreScale,w:base.w*shoreScale,h:base.h*shoreScale,img:null};
   i.z=(x,y)=>{
-    let a=x/SHORE,b=y/SHORE,u=Math.floor(a),v=Math.floor(b);
+    let a=x/shoreScale,b=y/shoreScale,u=Math.floor(a),v=Math.floor(b);
     a-=u;b-=v;
-    return SHORE*((1-b)*((1-a)*base.z(u,v)+a*base.z(u+1,v))+b*((1-a)*base.z(u,v+1)+a*base.z(u+1,v+1)));
+    return shoreScale*((1-b)*((1-a)*base.z(u,v)+a*base.z(u+1,v))+b*((1-a)*base.z(u,v+1)+a*base.z(u+1,v+1)));
   };
   i.edge=(a,d=0)=>{
-    let p=base.edge(a,d/SHORE);
-    return {x:p.x*SHORE,y:p.y*SHORE};
+    let p=base.edge(a,d/shoreScale);
+    return {x:p.x*shoreScale,y:p.y*shoreScale};
   };
   return i;
 }
@@ -80,7 +88,7 @@ function setupJungle(i,e,beach){
   const draw=()=>choices.splice(int(r,0,choices.length-1),1)[0];
   const kinds=[draw(),i.town?draw():'outpost',pick(r,['spring','castaway','cargo'])];
   if(!old)kinds.push('cache',draw());
-  if(!old&&!i.town&&i.rx>165)kinds.push('patrol');
+  if(!old&&!i.town&&i.rx/i.shoreScale>55)kinds.push('patrol');
   for(const kind of kinds){
     const p=pickClearing(i,r,e.loot,beach,kind==='patrol'?94:46);
     if(e.loot.some(l=>dist(p,l)<24)||dist(beach,p)<29)continue;
@@ -100,10 +108,10 @@ function shorePace(unit){return terrainPace[active.terrain(unit.x,unit.y)]}
 function footpaths(i,e){
   const {w,h,seed}=i,stride=2*w+1,cells=new Uint8Array(stride*(2*h+1));
   const index=(x,y)=>(Math.round(y)+h)*stride+Math.round(x)+w;
-  // Leave the beach open. The same patches of undergrowth drive art and speed.
-  for(let y=-h;y<=h;y++)for(let x=-w;x<=w;x++){
-    if(i.z(x,y)>13&&noise(x/32,y/31,seed+67)>-.22)cells[index(x,y)]=JUNGLE;
-  }
+  // Most of the padded grid is never visited. Compute unpainted vegetation
+  // on first use, with the same integer samples for art, sight and movement.
+  const unknown=255;
+  cells.fill(unknown);
   function mark(x,y,r,kind){
     const center=index(x,y);
     for(let b=-r;b<=r;b++)for(let a=-r;a<=r;a++){
@@ -124,24 +132,38 @@ function footpaths(i,e){
   }
   const sources=[e.beach],remaining=e.loot.slice();
   if(i.river)remaining.push(i.river.bridge);
-  while(remaining.length){
-    let target,origin,best=Infinity;
-    for(const a of sources)for(const b of remaining)if(dist(a,b)<best){
-      best=dist(a,b);origin=a;target=b;
-    }
+  function paint(origin,target,straight=false){
     const routeTo=landRoute(origin,target);
     let p=origin;
     for(const q of routeTo){
       let len=Math.max(1,Math.ceil(dist(p,q)));
       for(let j=0;j<=len;j++){
-        const f=j/len,bend=Math.sin(f*Math.PI)*Math.sin(f*7+i.seed)*Math.min(7,len*.14);
+        const f=j/len,bend=straight?0:Math.sin(f*Math.PI)*Math.sin(f*7+i.seed)*Math.min(7,len*.14);
         let x=p.x+(q.x-p.x)*f+(p.y-q.y)*bend/len,y=p.y+(q.y-p.y)*f+(q.x-p.x)*bend/len;
         if(!shoreWalkable(i,x,y,5)||i.river&&!i.river.dry({x,y},4)){x=p.x+(q.x-p.x)*f;y=p.y+(q.y-p.y)*f}
         mark(x,y,6,GROUND);mark(x,y,3,TRAIL);
       }
       p=q;
     }
+  }
+  function connect(target){
     sources.push(target);remaining.splice(remaining.indexOf(target),1);
+  }
+  if(e.trails){
+    const {ridge,hollow,tower}=e.trails;
+    paint(e.beach,e.loot[ridge[0]]);
+    for(const trail of [ridge,hollow])for(const [j,k] of trail.entries()){
+      if(j)paint(e.loot[trail[j-1]],e.loot[k]);
+      if(!sources.includes(e.loot[k]))connect(e.loot[k]);
+    }
+    if(e.loot[tower].done)paint(e.loot[tower],e.loot[ridge[0]],true);
+  }
+  while(remaining.length){
+    let target,origin,best=Infinity;
+    for(const a of sources)for(const b of remaining)if(dist(a,b)<best){
+      best=dist(a,b);origin=a;target=b;
+    }
+    paint(origin,target);connect(target);
   }
   for(const p of sources)mark(p.x,p.y,12,GROUND);
   // Crossings take priority over trail paint. Keep the two banks legible.
@@ -156,14 +178,19 @@ function footpaths(i,e){
       }
     }
   }
-  return (x,y)=>cells[index(x,y)];
+  return (x,y)=>{
+    x=Math.round(x);y=Math.round(y);
+    const j=index(x,y);
+    if(cells[j]===unknown)cells[j]=i.z(x,y)>13&&noise(x/32,y/31,seed+67)>-.22?JUNGLE:GROUND;
+    return cells[j];
+  };
 }
 function prepareShore(resume=false){
   const base=here(),i=shoreIsland(base);
   active=i;
   const e=S.land[i.id];
   function expand(p){
-    p.x*=SHORE;p.y*=SHORE;
+    p.x*=LEGACY_SCALE;p.y*=LEGACY_SCALE;
     for(const waypoint of p.route||[])expand(waypoint);
   }
   if(e?.version!==2){
@@ -173,8 +200,13 @@ function prepareShore(resume=false){
     }
     S.land[i.id]=setupJungle(i,e,resume?S.start:bestBeach(i));
   }
-  prepareRiver(i,currentLand(),!e);
-  if(!e)setupRescue(i,currentLand());
+  const shore=currentLand();
+  shore.generation=i.generation;shore.shoreScale=i.shoreScale;
+  prepareRiver(i,shore,!e);
+  if(!e){
+    setupRescue(i,shore);
+    if(i.generation===2)planTrails(i,shore);
+  }
   i.terrain=footpaths(i,currentLand());
   i.obstacles=shoreObstacles(i,currentLand());
   if(resume)for(const m of S.party)m.holdFire??=false;
@@ -299,6 +331,9 @@ function battleInfo(){
   return count?'<div class="legend">'+sight+' &nbsp; Shield circles block alternate shots. Flank for extra cutlass damage.</div>':'';
 }
 const scenes={
+  grove:['Sacred grove','A bowl of rainwater rests beneath a flowering tree. A chart is folded inside a hollow in its roots.',
+    ['Tend the wounded','Share the water and restore the whole crew.','heal'],
+    ['Read the bark chart','Mark two unsearched sites instead.','scout']],
   guide:['A trail guide','A guide is heading back to the coast. She will trade her last hour of daylight for news of the sea lanes.',
     ['Ask about the ruins','Mark the main treasure on your island map.','map'],
     ['Ask about the trails','Mark two other unsearched sites instead.','scout']],
@@ -333,16 +368,18 @@ function encounterHTML(){
     const locked=cmd==='peace'&&S.gold<15||cmd==='spice'&&(S.gold<12||cargo()>capacity-2);
     return '<button class="decision" data-do="choose-'+cmd+'" '+(locked?'disabled':'')+'><strong>'+label+'</strong><small>'+info+'</small></button>';
   }).join('');
-  return '<p>'+scene[1]+'</p><div class="vertical">'+entries+button('close','Walk away')+'</div>';
+  const fork=l.kind==='camp'?forkText(currentLand()):'';
+  return '<p>'+scene[1]+'</p>'+fork+'<div class="vertical">'+entries+button('close','Walk away')+'</div>';
 }
 function beginEncounter(e,l){
+  if(l.kind==='camp')pointAhead(e,l);
   S.event=e.loot.indexOf(l);l.deferred=true;shoreTip=false;
   for(const m of alive())if(dist(m,l)<15){cancelTreatment(m);m.route=[];m.target=null;m.prepared=false}
   save();show('encounter');
 }
 function markSites(count,main=false){
   const e=currentLand();
-  const candidates=e.loot.filter(l=>!l.done&&!l.seen);
+  const candidates=e.loot.filter(l=>!l.done&&!l.seen&&(!l.marked||main&&l.kind==='chest'));
   if(!candidates.length){S.gold+=20;return 'All sites known. +20 gold.'}
   let names=[];
   for(let k=0;k<count&&candidates.length;k++){
@@ -396,6 +433,7 @@ function chooseEvent(cmd){
       if(!m.hp)incapacitate(m);
     }
   }
+  if(l.kind==='grove')pointAhead(e,l);
   log(scene[0]+' • '+msg);closeModal();notify(msg,4);
   if(cmd==='duel')alertBand(band);
   if(!alive().length)embark(true);
