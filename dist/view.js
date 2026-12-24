@@ -208,13 +208,17 @@ function shoreView(){
     circle(X(i.x+f.tx),Y(i.y+f.ty),Math.min(.27,f.life)*33,'#fff9d6');
     if(f.blocked)shieldAt(ctx,X(i.x+f.tx),Y(i.y+f.ty)-20,16);
   }
+  const pistols=[];
   function dot(m,j,bad){
     if(!m.hp||bad&&!inSight(m))return;
     const x=sx(m),y=sy(m),color=bad?'#ff584b':j?'#53d4ff':'#ffce42';
     circle(x,y+3,r+1,'#0c251880');
     if(!bad&&selected.includes(j))circle(x,y,r+3.5,null,'#fffbe0',2.5);
     circle(x,y,r,color,'#14283c',2.3);circle(x-r*.28,y-r*.28,r*.24,'#ffffffaa');
-    if(m.gun){box(ctx,'#132439',x+2,y-2,Math.round(r*.9),4);box(ctx,'#e2efe9',x+r,y-2,3,4)}
+    if(m.gun){
+      box(ctx,'#132439',x+2,y-2,Math.round(r),4);
+      pistols.push({x:x+r+2,y:y-2,m,bad});
+    }
     if(m.hp<m.max||bad){
       box(ctx,'#1a2636',x-r-1,y-r-10,Math.round(r*2+2),5);
       box(ctx,bad?'#ff7562':'#a8ee84',x-r,y-r-9,Math.ceil(r*2*m.hp/m.max),3);
@@ -225,6 +229,16 @@ function shoreView(){
   }
   e.foes.forEach((m,j)=>dot(m,j,true));
   for(let j=S.party.length-1;j>=0;j--)dot(S.party[j],j,false);
+  // Keep the reload ring legible even beside a melee fighter.
+  for(const {x,y,m,bad} of pistols){
+    circle(x,y,6.5,'#132439');
+    if(!m.cool)circle(x,y,4,'#8effc0');
+    else{
+      circle(x,y,4,null,'#725742',2.5);
+      ctx.beginPath();ctx.arc(x,y,4,-TAU/4,TAU*(gunProgress(m,bad)-.25));
+      ctx.strokeStyle='#ffcd62';ctx.lineWidth=2.5;ctx.stroke();
+    }
+  }
   islandMap($('#localMap'));
   const tally=mapLabel();if($('#tally').textContent!==tally)$('#tally').textContent=tally;
 
