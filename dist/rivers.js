@@ -4,10 +4,23 @@
 const RIVER={chance:.46,minX:165,minY:90,attempts:96,guardChance:.65,
   halfBridge:6,halfFord:10,spacing:98,bank:8,watch:26,
   minBeach:85,detour:24,siteBuffer:16,beachBuffer:28,patrolBuffer:32};
-function riverEligible(i){
-  return !i.town&&i.rx>=RIVER.minX&&i.ry>=RIVER.minY;
+function riverEligible(i,scale=1){
+  return !i.town&&i.rx*scale>=RIVER.minX&&i.ry*scale>=RIVER.minY;
 }
-function riverCourse(i,e,attempt){
+function riverRoll(i){
+  return random(i.seed+1002)()<RIVER.chance;
+}
+// The chart uses sea radii. A modern anchorage alone leaves the first
+// landing undecided, but a saved shore (even an old one) is definitive.
+function riverDiscovery(i){
+  if(!S.seen.includes(i.id)||S.legacyCoasts.includes(i.id)||!riverEligible(i,SHORE))return null;
+  const e=S.land[i.id];
+  if(e)return Number.isInteger(e.river)&&e.river>0&&e.river<=RIVER.attempts?'confirmed':null;
+  return riverRoll(i)?'possible':null;
+}
+// Both maps use the same channel. Keep the RNG at the same point for
+// crossing selection, which only happens on shore.
+function riverChannel(i,attempt){
   // Use one coordinate along the stream (v), another across it (u).
   // The channel extends beyond both coasts, so neither mouth is walkable.
   const r=random(i.seed+attempt*7919),vertical=r()<.65;
@@ -23,6 +36,10 @@ function riverCourse(i,e,attempt){
     rows.push({lo:mid-half,hi:mid+half});
   }
   const row=t=>rows[t+limit];
+  return {r,vertical,u,v,point,radius,limit,row};
+}
+function riverCourse(i,e,attempt){
+  const {r,vertical,u,v,point,radius,limit,row}=riverChannel(i,attempt);
   function dry(p,pad){
     for(let t=Math.round(v(p))-pad;t<=Math.round(v(p))+pad;t++){
       const bed=row(t);
@@ -119,7 +136,7 @@ function bridgeWatch(i,e){
 }
 function prepareRiver(i,e,fresh){
   if(e.river){i.river=riverCourse(i,e,e.river);return}
-  if(!fresh||S.legacyCoasts.includes(i.id)||!riverEligible(i)||random(i.seed+1002)()>=RIVER.chance)return;
+  if(!fresh||S.legacyCoasts.includes(i.id)||!riverEligible(i)||!riverRoll(i))return;
   for(let attempt=1;attempt<=RIVER.attempts;attempt++){
     i.river=riverCourse(i,e,attempt);
     if(i.river&&validRiver(i,e)){
