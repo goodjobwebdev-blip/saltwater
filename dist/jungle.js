@@ -34,12 +34,12 @@ function pickClearing(i,r,taken,beach,minBeach=0){
   }
   return best;
 }
-function makeBand(i,e,site,r,count,label,alert=false){
+function makeBand(i,e,site,r,count,label,rotation){
   const group=e.bands.length,dir=Math.atan2(e.beach.y-site.y,e.beach.x-site.x);
   const type=pick(r,['Lookout','Cutthroat','Skirmisher']);
-  e.bands.push({name:label,alert,home:copyPos(site),patrol:pick(r,[-1,1]),time:r()*6,won:false});
+  e.bands.push({name:label,alert:false,home:copyPos(site),patrol:pick(r,[-1,1]),time:r()*6,won:false});
   for(let j=0;j<count;j++){
-    const a=dir+j*TAU/count,d=j?13:7;
+    const a=(rotation??dir)+j*TAU/count,d=j?13:7;
     const p=freeSpot(i,landPoint(i,{x:site.x+d*Math.cos(a),y:site.y+d*Math.sin(a)},5),e.foes,7);
     e.foes.push({...p,hp:j?2:4,max:j?2:4,gun:!j||j===3,role:j?(j===3?'Marksman':type):'Captain',cool:1+r(),route:[],group});
   }
@@ -174,11 +174,14 @@ function prepareShore(resume=false){
     S.land[i.id]=setupJungle(i,e,resume?S.start:bestBeach(i));
   }
   prepareRiver(i,currentLand(),!e);
+  if(!e)setupRescue(i,currentLand());
   i.terrain=footpaths(i,currentLand());
   i.obstacles=shoreObstacles(i,currentLand());
   if(resume)for(const m of S.party)m.holdFire??=false;
   if(resume&&i.river){
-    for(const unit of [...S.party,...e.foes]){
+    const units=[...S.party,...e.foes];
+    if(e.rescue?.prisoner)units.push(e.rescue.prisoner);
+    for(const unit of units){
       if(!validWaypoints(unit))unit.route=landRoute(unit,unit.route.at(-1));
     }
   }
@@ -195,6 +198,7 @@ function discoverShore(){
     }
     for(const l of [...e.loot,...e.cover])if(!l.seen&&dist(l,p)<LANDMARK_SIGHT)l.seen=true;
   }
+  discoverRescue(e,pals);
 }
 // Only the target's footing matters. Explored ground never grants vision.
 function concealed(unit){return active.terrain(unit.x,unit.y)===JUNGLE}
@@ -220,7 +224,10 @@ function alertBand(idx,focus,stop=true){
   if(band.alert||band.won)return;
   band.alert=true;if(stop)paused=true;shoreTip=false;
   log('Encountered '+band.name+' on '+active.name+'.');
-  if(focus){if(dist(lead(),focus)>CREW_SIGHT.open)selectUnit(S.party.indexOf(focus));resetCamera(false)}
+  if(focus){
+    if(dist(lead(),focus)>CREW_SIGHT.open)selectUnit(S.party.indexOf(near(focus,alive())));
+    resetCamera(false);
+  }
   discoverShore();
   notify(band.name+' alerted!',4);
   save();
@@ -260,8 +267,8 @@ function victory(e,group){
   const b=e.bands[group];
   if(b.won||e.foes.some(f=>f.hp>0&&f.group===group))return;
   b.won=true;
-  const bounty=28+(b.bonus||0);S.gold+=bounty;S.wins++;
-  const msg=b.name+' defeated! +'+bounty+' gold';
+  const bounty=group===e.rescue?.group?0:28+(b.bonus||0);S.gold+=bounty;S.wins++;
+  const msg=b.name+' defeated!'+(bounty?' +'+bounty+' gold':'');
   log(active.name+' • '+msg);notify(msg);
 }
 // A cutlass does extra damage when another sailor has the far side covered.

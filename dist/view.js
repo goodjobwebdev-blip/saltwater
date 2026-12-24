@@ -184,7 +184,10 @@ function circle(x,y,r,fill,stroke,w=2){
 function shoreView(){
   const i=active,e=S.land[i.id],sx=p=>X(i.x+p.x),sy=p=>Y(i.y+p.y),r=clamp(scale*2.1,7,13);
   zones(i,e,sx,sy);
-  for(let l of e.loot)if(!l.done&&l.seen){
+  const rescue=e.rescue;
+  if(rescue?.prisoner)circle(sx(S.start),sy(S.start),BEACH_RADIUS*scale,'#ffffff22','#fff',2);
+  for(let l of e.loot)if(openSite(e,l)){
+    if(rescue?.known&&l===e.loot[rescue.site])continue;
     let x=sx(l),y=sy(l);
     const pick=scenes[l.kind],size=Math.max(14,r*1.42);
     circle(x,y,size,pick?'#123444':'#332823',l.marked?'#fffbd9':'#ffdd75',l.marked?3:2);
@@ -209,9 +212,9 @@ function shoreView(){
     if(f.blocked)shieldAt(ctx,X(i.x+f.tx),Y(i.y+f.ty)-20,16);
   }
   const pistols=[];
-  function dot(m,j,bad){
+  function dot(m,j,bad,captive=false){
     if(!m.hp||bad&&!inSight(m))return;
-    const x=sx(m),y=sy(m),color=bad?'#ff584b':j?'#53d4ff':'#ffce42';
+    const x=sx(m),y=sy(m),color=captive?PRISONER_COLOR:bad?'#ff584b':j?'#53d4ff':'#ffce42';
     circle(x,y+3,r+1,'#0c251880');
     if(!bad&&selected.includes(j))circle(x,y,r+3.5,null,'#fffbe0',2.5);
     circle(x,y,r,color,'#14283c',2.3);circle(x-r*.28,y-r*.28,r*.24,'#ffffffaa');
@@ -219,7 +222,7 @@ function shoreView(){
       box(ctx,'#132439',x+2,y-2,Math.round(r),4);
       pistols.push({x:x+r+2,y:y-2,m,bad});
     }
-    if(m.hp<m.max||bad){
+    if(m.hp<m.max||bad||captive){
       box(ctx,'#1a2636',x-r-1,y-r-10,Math.round(r*2+2),5);
       box(ctx,bad?'#ff7562':'#a8ee84',x-r,y-r-9,Math.ceil(r*2*m.hp/m.max),3);
     }
@@ -229,6 +232,12 @@ function shoreView(){
   }
   e.foes.forEach((m,j)=>dot(m,j,true));
   for(let j=S.party.length-1;j>=0;j--)dot(S.party[j],j,false);
+  if(rescue?.prisoner)dot(rescue.prisoner,-1,false,true);
+  if(rescue?.known&&rescue.state==='held'){
+    const post=e.loot[rescue.site];
+    circle(sx(post),sy(post),r+4,'#14283c','#fff',2);
+    circle(sx(post),sy(post),r,PRISONER_COLOR);
+  }
   // Keep the reload ring legible even beside a melee fighter.
   for(const {x,y,m,bad} of pistols){
     circle(x,y,6.5,'#132439');

@@ -10,7 +10,7 @@ function querySelector(key) {
   return controls.get(key);
 }
 const documentStub = {body: querySelector('body'), querySelector, addEventListener(type,fn) { this[type]=fn }};
-const game = ['world','game','jungle','rivers','combat','jungledraw'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
+const game = ['world','game','jungle','rivers','combat','rescue','jungledraw'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 const suite = `
 function resetCamera() {}
 const scale=4,width=800,height=600,ctx={
@@ -27,7 +27,7 @@ new Function("document", "window", "localStorage", "assert", game + '\n' + suite
 
 function tests() {
   let islands=0,worldCount=0,sailFailure=0,lootFailure=0,shipOverlap=0,colonies=0,noLanding=0;
-  let rocks=0,walls=0;
+  let rocks=0,walls=0,rescues=0,tolls=0;
   let eligible=0,rivers=0,guarded=0,fallbacks=0,geographyFailures=0;
   // Independently sample the actual smoothed waypoints, including the last
   // segment, so an incomplete route or a corner cut can't pass as arrival.
@@ -49,6 +49,14 @@ function tests() {
   }
   function survey(e,spawn){
     const r=active.river;
+    if(e.rescue){
+      rescues++;
+      const {site,group}=e.rescue;
+      assert(!active.town&&e.loot[site].kind==='outpost');
+      const guards=e.foes.filter(f=>f.group===group);
+      assert.equal(guards.length,3);
+      for(const f of [guards[0],guards[2]])assert(dist(f,e.loot[site])>PATROL_SIGHT.open);
+    }else if(e.loot.some(l=>l.kind==='outpost'))tolls++;
     if(riverEligible(active)){
       eligible++;
       if(!r&&random(active.seed+1002)()<RIVER.chance)fallbacks++;
@@ -156,6 +164,7 @@ function tests() {
   }
   console.log({worldCount,islands,colonies,sailFailure,lootFailure,shipOverlap,noLanding});
   console.log({eligible,rivers,guarded,fallbacks,geographyFailures});
+  console.log({rescues,tolls});assert(rescues&&tolls);
   console.log({rocks,walls});assert(rocks>0&&walls>0);
   assert.equal(geographyFailures,0);
   assert(guarded>0&&guarded<rivers&&rivers>=eligible*.3&&rivers<=eligible*.5);
@@ -809,6 +818,183 @@ function tests() {
     assert.equal(active.terrain(x,y),oldTerrain(x,y));
   }
   console.log('Verified pre-P03 landings remain river-free on restore and revisit.');
+
+  // A real two-leg voyage. Don't move any fighters or edit the island for
+  // the three approaches, either crossing, or the save in the ford.
+  {
+    function turtle(){
+      start(941768);
+      for(const name of ['Emerald Bay','Turtle Atoll'])assert(runSea(isles.find(i=>i.name===name)));
+      land();
+      assert.deepEqual(S.start,{x:-108,y:-123});
+      assert.deepEqual(copyPos(active.river.ford),{x:89,y:-57});
+      const e=currentLand(),r=e.rescue;
+      assert.equal(r.state,'held');assert(!r.known&&!r.prisoner);
+      assert.deepEqual(copyPos(e.loot[r.site]),{x:147,y:-18});
+      assert.equal(e.foes.filter(f=>f.group===r.group).length,3);
+      return e;
+    }
+    const mission=()=>currentLand().rescue;
+    const guards=()=>currentLand().bands[mission().group];
+    const post=()=>currentLand().loot[mission().site];
+    const tick=()=>shoreTick(1/30);
+    function untilPause(){
+      for(let n=0;n<1000&&active&&!modal&&!paused;n++)tick();
+      assert(active&&!modal&&paused);
+    }
+    function approach(method){
+      turtle();
+      if(method!=='fight'){selectUnit(2);setHoldFire(true)}
+      order(post());untilPause();
+      assert(mission().known&&!guards().alert);
+      assert.match(S.log[0].s,/Found a prisoner/);
+      assert.match(rescueHUD(currentLand()),/Pay 25 gold/);
+      if(method==='pay'){
+        S.gold=24;action('ransom');assert.equal(S.gold,24);assert(!guards().won);
+        S.gold=120;action('ransom');action('ransom');
+        assert.equal(S.gold,95);assert(guards().won&&!S.wins);
+        roundTrip();action('ransom');assert.equal(S.gold,95);
+      }
+      if(method==='fight'){
+        order({x:142,y:7});pause();
+        for(let n=0;n<700&&!guards().won;n++){
+          tick();
+          if(paused)pause();
+          const target=near(lead(),currentLand().foes.filter(f=>f.group===mission().group&&inSight(f)));
+          if(target&&n%15===0)order(target);
+          if(paused)pause();
+        }
+        assert(guards().won&&S.wins===1);
+        assert.equal(S.gold,120,'no bounty for killing the guards');
+        selectAll();order(post());
+      }else pause();
+      untilPause();
+      assert.equal(mission().state,'escort');
+      assert.deepEqual(copyPos(mission().prisoner),copyPos(post()));
+      assert(dist(S.party[mission().guide],post())<=6);
+      assert.equal(S.gold,method==='pay'?95:120);assert.equal(S.treasure,0);
+      if(method==='sneak'){
+        assert(!guards().alert&&!guards().won&&S.party[2].holdFire);
+        assert.match(S.log[0].s,/freed the prisoner unseen/);
+      }
+    }
+    function returnTrip(crossing,reload){
+      const gold=S.gold,seen=new Set();
+      selectUnit(mission().guide);
+      if(crossing===BRIDGE)order(active.river.bridge.near);
+      else action('beach');
+      const frozen=JSON.stringify(S);
+      tick();assert.equal(JSON.stringify(S),frozen);
+      pause();
+      let restored=false;
+      for(let n=0;n<1600&&mission().prisoner;n++){
+        const p=mission().prisoner,from=copyPos(p),tile=active.terrain(p.x,p.y);
+        assert.equal(S.gold,gold);
+        if(tile===BRIDGE||tile===FORD){
+          seen.add(tile);
+          assert.equal(shorePace(p),tile===FORD?.5:1);
+          if(reload&&!restored){
+            assert(p.route.length&&S.party[mission().guide].route.length);
+            roundTrip();assert(!written.includes('"terrain"'));
+            assert.equal(mission().guide,2);assert(S.party[2].holdFire);
+            assert.deepEqual(copyPos(mission().prisoner),from);
+            pause();restored=true;continue;
+          }
+        }
+        tick();
+        assert(dist(from,p)<=17*terrainPace[tile]/30+1e-8,'prisoner jumped or exceeded terrain speed');
+        assert(shoreClear(active,from,p)&&shoreWalkable(active,p.x,p.y),'invalid escort step');
+        if(modal){
+          assert.equal(currentLand().loot[S.event].kind,'camp');
+          closeModal();action('beach');
+        }
+        if(crossing===BRIDGE&&seen.has(BRIDGE)&&!lead().route.length)action('beach');
+        assert(!paused);
+        if(!mission().prisoner)assert(dist(p,S.start)<=BEACH_RADIUS&&alive().some(m=>dist(m,S.start)<=BEACH_RADIUS));
+      }
+      assert.equal(restored,reload);assert.deepEqual([...seen],[crossing]);
+      assert.equal(mission().state,'saved');
+      assert.equal(S.gold,gold+75);assert.equal(S.treasure,1);
+      assert.match(S.log[0].s,/safe at the beach/);
+      roundTrip();pause();tick();embark();roundTrip();land();
+      assert.equal(mission().state,'saved');assert(!mission().prisoner&&post().done);
+      assert.equal(S.gold,gold+75);assert.equal(S.treasure,1);
+      assert.equal(S.log.filter(l=>l.s.includes('safe at the beach')).length,1);
+    }
+    approach('sneak');
+    const released=JSON.stringify(S);
+    returnTrip(FORD,true);
+    approach('fight');returnTrip(FORD,false);
+    approach('pay');returnTrip(BRIDGE,false);
+    console.log('Turtle Atoll • stealth, combat, ransom, ford reload, bridge and single extraction reward passed.');
+
+    function resumeEscort(){
+      written=released;active=null;restore();
+      assert(paused&&mission().prisoner);
+    }
+    resumeEscort();
+    action('embark');assert.equal(modal,'abandon');action('close');
+    assert(active&&mission().prisoner&&paused);
+    action('embark');action('abandon');
+    assert(!active);roundTrip();land();
+    assert.equal(mission().state,'abandoned');assert(!mission().prisoner&&post().done);
+    assert.equal(S.gold,120);assert.equal(S.treasure,0);
+    resumeEscort();
+    S.party.forEach(m=>m.hp=0);pause();tick();
+    assert(!active);roundTrip();land();
+    assert.equal(mission().state,'defeated');assert(!mission().prisoner);
+    assert.equal(S.gold,108);assert.equal(S.treasure,0);
+
+    // Put the prisoner closer to a ready pistol than the scout. An individual
+    // shot from a covering sailor can stop it while Bo heads for the beach.
+    function lastShot(){
+      resumeEscort();
+      const p=mission().prisoner,f=currentLand().foes.find(f=>f.group===mission().group);
+      Object.assign(f,{x:p.x+9,y:p.y,cool:0,hp:1});
+      p.hp=1;pause();tick();assert(paused&&guards().alert);
+      return f;
+    }
+    lastShot();pause();tick();assert.equal(mission().state,'lost');
+    assert(!mission().prisoner&&S.party.length===5&&S.gold===120&&!S.treasure);
+    roundTrip();embark();land();assert.equal(mission().state,'lost');
+    const attacker=lastShot(),scout=S.party[2];
+    selectUnit(2);action('beach');
+    Object.assign(S.party[0],{x:140,y:-31,cool:0});
+    selectUnit(0);holdPosition();setHoldFire(true);order(attacker);setHoldFire(false);
+    assert(attacker.hp&&scout.route.length&&S.party[0].prepared&&paused);
+    pause();tick();
+    assert(!attacker.hp&&mission().prisoner.hp===1&&mission().guide===2&&scout.route.length);
+    resumeEscort();
+    S.party[2].hp=0;pause();tick();
+    assert.notEqual(mission().guide,2);assert(dist(post(),mission().prisoner)<1);
+
+    // Leaving before release keeps the captive and all guard indices.
+    const original=turtle();selectUnit(2);order(post());untilPause();
+    const count=original.foes.length;
+    embark();roundTrip();land();
+    assert.equal(mission().state,'held');assert.equal(currentLand().foes.length,count);
+    assert(!mission().prisoner&&mission().known);
+    // A pre-P06 outpost on exactly this seed must keep its old choice.
+    const landSave=currentLand();
+    landSave.foes=landSave.foes.filter(f=>f.group!==mission().group);
+    landSave.bands.pop();delete landSave.rescue;
+    roundTrip();embark();land();assert(!currentLand().rescue);
+    console.log('Verified abandonment, defeat, prisoner death, covering fire, guide replacement and old outposts.');
+
+    // At Pearl Isle a smoothed segment can skim the surf near (126, -20).
+    // Walk the actual follower steps between waypoints, with no combat.
+    start(2395);assert(runSea(isles.find(i=>i.name==='Pearl Isle')));land();
+    assert.deepEqual(S.start,{x:149,y:-15});
+    const guide=S.party[0],escort={guide:0,prisoner:{...copyPos(post()),route:[]}};
+    Object.assign(guide,copyPos(post()),{route:landRoute(post(),S.start)});
+    for(let n=0;n<1000&&dist(escort.prisoner,S.start)>BEACH_RADIUS;n++){
+      const before=copyPos(escort.prisoner);
+      walkShore(guide,19*shorePace(guide)/30);followGuide(escort,1/30);
+      assert(shoreClear(active,before,escort.prisoner),'escort stepped off the coast');
+    }
+    assert(dist(escort.prisoner,S.start)<=BEACH_RADIUS);
+    console.log('Verified Pearl Isle escort around the shoreline.');
+  }
 
   // A walkable destination isolated by a completely blocked strip. The
   // generic sea solver returns its best effort, which shore orders must reject.
