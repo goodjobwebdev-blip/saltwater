@@ -10,7 +10,7 @@ function querySelector(key) {
   return controls.get(key);
 }
 const documentStub = {body: querySelector('body'), querySelector, addEventListener() {}};
-const game = ['world','game','jungle','rivers'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
+const game = ['world','game','jungle','rivers','combat'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 const suite = `
 function resetCamera() {}
 ` + tests.toString() + '\ntests();';
@@ -20,6 +20,7 @@ new Function("document", "window", "localStorage", "assert", game + '\n' + suite
 
 function tests() {
   let islands=0,worldCount=0,sailFailure=0,lootFailure=0,shipOverlap=0,colonies=0,noLanding=0;
+  let rocks=0,walls=0;
   let eligible=0,rivers=0,guarded=0,fallbacks=0,geographyFailures=0;
   // Independently sample the actual smoothed waypoints, including the last
   // segment, so an incomplete route or a corner cut can't pass as arrival.
@@ -45,6 +46,15 @@ function tests() {
       eligible++;
       if(!r&&random(active.seed+1002)()<RIVER.chance)fallbacks++;
     }else assert(!r);
+    // Validate the full stone footprints as well as both routes to each site.
+    for(const o of active.obstacles){
+      assert(!onStone(spawn,o,3)&&!onStone(e.beach,o,3));
+      for(const p of [...S.party,...e.foes,...e.loot])assert(!onStone(p,o,2),'spawn or objective on stone');
+      for(let y=o.y;y<=o.y+o.h;y++)for(let x=o.x;x<=o.x+o.w;x++){
+        assert(shoreWalkable(active,x,y)&&active.terrain(x,y)<DEEP,'stone on water or crossing');
+      }
+      if(o.kind==='wall')walls++;else rocks++;
+    }
     const sites=[...e.loot,...e.cover];
     if(r){
       rivers++;
@@ -139,6 +149,7 @@ function tests() {
   }
   console.log({worldCount,islands,colonies,sailFailure,lootFailure,shipOverlap,noLanding});
   console.log({eligible,rivers,guarded,fallbacks,geographyFailures});
+  console.log({rocks,walls});assert(rocks>0&&walls>0);
   assert.equal(geographyFailures,0);
   assert(guarded>0&&guarded<rivers&&rivers>=eligible*.3&&rivers<=eligible*.5);
   let written="";
@@ -155,8 +166,11 @@ function tests() {
   const briar=isles[1];
   assert.equal(briar.name,'Briar Cay');assert(runSea(briar));land();
   const briarLanding=JSON.stringify(S);
+  const layout=()=>active.obstacles.map(({kind,x,y,w,h})=>[kind,x,y,w,h]);
+  const briarStones=layout();
   const terrain=active.terrain,sites=currentLand().loot.map(copyPos);
   function checkTerrain(){
+    assert.deepEqual(layout(),briarStones);
     assert.notEqual(active.terrain,terrain);
     assert.deepEqual(currentLand().loot.map(copyPos),sites);
     for(let y=-active.h;y<=active.h;y++)for(let x=-active.w;x<=active.w;x++){
@@ -299,6 +313,115 @@ function tests() {
     pause();shoreTick(1/30);assert(!paused);
   }
   console.log('Verified Briar Cay scouting, concealment, shared sight, withdrawal, alerts and reloads.');
+  // Geometry is independent of canvas pixels or a movement sampling interval.
+  {
+    const o={x:1,y:1,w:2,h:2};
+    for(const [a,b,blocked] of [
+      [[0,0],[4,4],true],[[0,2],[2,0],true],[[0,1.999],[2,0],false],
+      [[0,1],[4,1],true],[[1,0],[1,4],true],[[.999,0],[.999,4],false],
+      [[0,2],[.999,2],false],[[0,0],[0,0],false],[[2,2],[5,2],false]
+    ]){
+      const p={x:a[0],y:a[1]},q={x:b[0],y:b[1]};
+      assert.equal(!!shotBlocker(p,q,[o]),blocked);
+      assert.equal(!!shotBlocker(q,p,[o]),blocked);
+    }
+    const thin={x:.151,y:0,w:.001,h:1},p={x:0,y:0},q={x:4,y:4};
+    assert.equal(shotBlocker(p,q,[o,thin]).stone,thin);
+    assert.equal(shotBlocker(q,p,[o,thin]).stone,o);
+  }
+  const behind={x:14,y:74},across={x:14,y:44};
+  function duel(a=behind,b=across){
+    const e=scoutAt(a.x,a.y),enemy=e.foes[0];
+    e.foes=[enemy];e.bands[0].alert=true;
+    Object.assign(enemy,b,{cool:0});
+    S.party=[lead()];selectAll();discoverShore();
+    return enemy;
+  }
+  for(const [p,q,kind] of [[behind,across,'rock'],[{x:44,y:33},{x:44,y:5},'wall']]){
+    const f=duel(p,q),m=lead(),hit=shotBlocker(m,f);
+    assert.equal(hit.stone.kind,kind);
+    assert.equal(shotBlocker(f,m).stone,hit.stone);
+    assert(inSight(f)&&dist(m,f)<GUN_RANGE);
+    assert(shoreClear(active,m,f)); // low stone is walkable
+    holdPosition();shoreTick(1/30);
+    assert.deepEqual(copyPos(m),p);
+    assert.deepEqual([m.hp,f.hp,m.cool,f.cool,m.shield,fx.length],[3,4,0,0,false,0]);
+    assert(f.route.length&&validWaypoints(f));
+    for(let n=0;n<150&&!f.cool;n++)shoreTick(1/30);
+    assert(f.cool>0&&inReach(f,m));assert.deepEqual(copyPos(m),p);
+  }
+  {
+    const f=duel(),m=lead();
+    assert(sheltered(m));shoreTick(1/30);assert(!m.shield&&!fx.length);
+    Object.assign(f,{x:40,y:74});shoreTick(1/30);
+    assert(m.shield&&fx.at(-1).blocked&&m.hp===3&&f.cool===2.45);
+    f.cool=0;shoreTick(1/30);
+    assert(!m.shield&&!fx.at(-1).blocked&&m.hp===2);
+  }
+  {
+    // Both sides prefer a slightly farther exposed target to a blocked one.
+    const f=duel(),m=lead();
+    const enemy={...f,x:46,y:m.y,cool:10},mate={...m,x:46,y:f.y,cool:10};
+    currentLand().foes.push(enemy);S.party.push(mate);
+    shoreTick(1/30);
+    assert.deepEqual([m.hp,f.hp,mate.hp,enemy.hp],[3,4,2,3]);
+    const cutlass={...across,y:39,hp:3,gun:false};
+    S.party=[m,cutlass];
+    assert(!flanking(cutlass,f));
+    Object.assign(m,{x:37,y:65});assert(flanking(cutlass,f));
+  }
+  {
+    // At the start of the tick Bo can shoot past the eastern corner.
+    // The pistol becomes ready just as he walks behind it.
+    const f=duel({x:21.8,y:64},{x:37.15,y:40.42}),m=lead();
+    m.cool=.02;assert(inReach(m,f));
+    order({x:12,y:64});shoreTick(1/30);
+    assert(shotBlocker(m,f)&&!m.cool&&f.hp===4&&!fx.length);
+    assert.deepEqual(m.route.at(-1),{x:12,y:64});
+  }
+  {
+    const f=duel(),m=lead();
+    order(f);assert.equal(m.target,0);
+    const step=m.route.at(-1);
+    assert(step&&validWaypoints(m)&&dist(step,m)<=28&&!shotBlocker(step,f));
+    // Keep the target stationary to isolate the ordered shooter's route.
+    f.gun=false;f.cool=10;
+    for(let n=0;n<100&&!m.cool;n++){
+      Object.assign(f,across);shoreTick(1/30);
+      if(m.route.length)assert.equal(m.route.at(-1),step);
+    }
+    assert.equal(f.hp,3);assert(m.cool>0&&dist(m,behind)>4);
+  }
+  {
+    const f=duel(),m=lead();
+    order(f);holdPosition();assert(!m.route.length&&m.target===null);
+    const mate={...m,x:m.x+4,holding:false};
+    S.party.push(mate);shoreTick(1/30);assert.deepEqual(copyPos(m),behind);
+    const dest={x:-10,y:74};order(dest);
+    for(let n=0;n<10;n++)shoreTick(1/30);
+    assert.deepEqual(m.route.at(-1),dest);assert(m.x<behind.x);
+  }
+  {
+    const f=duel(),m=lead(),z=active.z;
+    active.z=(x,y)=>Math.abs(x-14)<2&&(y>65||y<50)?z(x,y):-1;
+    order(f);assert(!m.route.length);
+    shoreTick(1/30);assert.deepEqual(copyPos(m),behind);
+    order({x:14,y:81});assert(m.target===null&&m.route.length);
+    active.z=z;
+    Object.assign(m,{x:14,y:58});assert(active.obstacles.some(o=>onStone(m,o)));
+    assert(inReach(m,f)&&inReach(f,m)); // no one-way cover on the crest
+  }
+  {
+    const e=scoutAt(17,66),scout=lead(),captain=e.foes[0];
+    holdPosition();shoreTick(1/30);
+    assert(concealed(scout)&&inSight(captain)&&shotBlocker(scout,captain));
+    assert(!paused&&!e.bands[0].alert&&!fx.length);
+    order(captain);assert(paused&&e.bands[0].alert&&scout.route.length);
+    holdPosition();pause();shoreTick(1/30);
+    assert.deepEqual(copyPos(scout),{x:17,y:66});
+    assert(!fx.some(effect=>effect.foe===captain));
+  }
+  console.log('Verified stone intersections, alternate targets, shields, flanks, scouting, Hold and firing angles.');
   start(700230);sail(null,isles[0]);sailTick(1/30);
   roundTrip();assert(S.ship.route.length);
   for(let f=0;f<250&&S.ship.route.length;f++)sailTick(.03);
@@ -345,6 +468,7 @@ function tests() {
     if(choice[2]==='duel'){
       assert(paused);assert.equal(e.foes.filter(f=>f.hp>0).length,3);
       assert.equal(e.bands.at(-1).bonus,35);
+      assert(e.foes.every(f=>!active.obstacles.some(o=>onStone(f,o))));
     }
     choices++;
   }
@@ -449,6 +573,27 @@ function tests() {
   assert(!shoreClear(active,a,b)&&!shoreClear(active,b,a));
   trace(a,b);
   const west={x:-97,y:0},east={x:-69,y:0};
+  {
+    const f=drill(west,east,true),m=lead();
+    for(const u of [m,f])Object.assign(u,{gun:true,cool:0});
+    assert(!shoreClear(active,m,f)&&!shotBlocker(m,f)&&!shotBlocker(f,m));
+    assert.equal(GUN_RANGE,34);
+    assert(inReach(m,{...f,x:west.x+34})&&!inReach(m,{...f,x:west.x+34.001}));
+    assert(!inReach(m,{...f,hp:0})&&!inReach({...m,hp:0},f));
+    order(f);assert(!m.route.length);stepSafely();
+    assert.deepEqual([m.hp,f.hp,m.cool,f.cool,fx.length],[2,1,1.55,2.45,2]);
+    assert.equal(gunProgress(m,false),0);assert.equal(gunProgress(f,true),0);
+    shoreTick(.775);assert.equal(gunProgress(m,false),.5);
+    assert(Math.abs(gunProgress(f,true)-.775/2.45)<1e-9);
+    const reload=[m.cool,f.cool];
+    pause();shoreTick(1);assert.deepEqual([m.cool,f.cool],reload);
+    roundTrip();
+    const foe=currentLand().foes[0];assert.deepEqual([lead().cool,foe.cool],reload);
+    pause();shoreTick(.77);assert(foe.hp&&lead().cool>0);
+    shoreTick(.01);assert.equal(foe.hp,0);assert.equal(lead().cool,1.55);
+    shoreTick(1.56);assert.equal(gunProgress(lead(),false),1);
+    console.log('Verified two-way fire over deep water, exact range, reload, pause, restore and readiness.');
+  }
   const enemy=drill(west,east,false);
   assert(!shoreClear(active,west,east));
   assert(!landRoute(west,{x:-80,y:0}).length);

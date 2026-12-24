@@ -43,9 +43,31 @@ The ground under the person being spotted determines how far away they can be se
 
 Pause to see the reach of visible guards. **Gold dots** show where they can spot exposed sailors. Inside the **green dots** they can spot even a concealed sailor. Overlapping patrol boundaries join together. White dashes show your selected crew’s weapon range and red dashes show enemy weapon range.
 
-Seeing an enemy alone starts no fight. A band engages when it spots a sailor, you tap a visible enemy to attack, or you choose to fight in an encounter. Each new band pauses the game once. After engagement, Hold stops movement and sailors attack alerted enemies in range. Shield circles block alternate incoming pistol shots. Send a cutlass wielder to the opposite side of an enemy within another sailor’s reach to deal double damage.
+Seeing an enemy alone starts no fight. A band engages when it spots a sailor, you tap a visible enemy to attack, or you choose to fight in an encounter. Each new band pauses the game once. After engagement, Hold stops movement and sailors attack alerted enemies in range. Send a cutlass wielder to the opposite side of an enemy within another sailor’s reach to deal double damage.
 
 Revisiting an island keeps decisions, cleared sites, explored ground and defeated enemies. Existing saves are upgraded when first visiting the expanded shore. A saved landing resumes paused. Coasts visited before river crossings were introduced keep their original geography. New river islands save a single generation attempt number alongside their sites. The game rebuilds the channel and crossings on landing or reload.
+
+### Clear shots
+
+Pause and select **one sailor with a pistol**. The white dashed circle reaches **34 shore units**. The number in range includes blocked opponents. Lines highlight up to three visible enemies inside the circle, starting with your target and the nearest others. A solid green line means a clear angle. An interrupted orange line marks a blocked shot, with a cross on the first obstacle. These previews work by tap, even before a patrol spots you. They never start a fight.
+
+- **Dark-edged rock formations and walls of cut stone on ruins** stop pistol fire in either direction. A blocked pistol stays ready and leaves shield protection untouched. Both sides can climb over low stone. Anyone standing on top can shoot and be shot over that piece of stone. Scatterings of small rocks, foliage, river water, bridges and fords do not stop bullets.
+- **Mint shield circles** still stop every other incoming pistol shot that gets through. Watch the line as you move from behind a rock to the edge of a shield. A pistol user must have a clear angle to help a cutlass attack flank an enemy.
+- **A gold ring** beside a pistol fills during reload. A **solid mint dot** means ready. Pistols take **1.55 seconds** to reload for your crew and **2.45 seconds** for enemies. Unalerted guards keep their initial delay until the band engages. Pause or reload the page to freeze the action. Resume to continue from the same point.
+- Tap a visible enemy to pursue. If the shot is blocked, the shooter looks for a short walk to a clear angle. Enemies can do the same. Tap open ground for a specific move or **Hold** to stay put. Both orders allow defensive fire at exposed, alerted enemies.
+
+### Try a firefight at Briar Cay
+
+Use a fresh browser profile. Start world **374994**, sail directly northeast to **Briar Cay** and go ashore. Positions below are approximate local shore coordinates for reproducing the test. East increases x and south increases y.
+
+1. Bring **All** to the trail camp. Take the chart maker’s survey. Gather in the dark leaves west of the lower shield circle, southwest of the marked ruins, near **(−10, 67)**.
+2. Select **Bo** with the third crew button or **3**. Move just south of the rock inside that circle, slightly right of center at **(17, 66)**. Use **Hold** and pause. The pistol captain at the foot of the stairs should be in range. The orange cross shows where the rock stops fire in both directions.
+3. Tap the captain to alert the band, then **Hold** again to cancel pursuit. Resume briefly. The captain should move for an angle. Bo may already fire at an exposed cutlass wielder.
+4. Move Bo east to the shield’s right edge near **(25, 66)**. Pause to check the green line. Resume and watch for the captain’s shot and the new gold reload ring.
+5. While the captain reloads, send **Kit** (second button) to attack. Pause to save, then refresh. Check that the reload rings and Kit’s order are intact. The crew starts paused with everyone selected.
+6. Send **All** against the captain, then focus on the nearest surviving raider until the band falls. Search the marked treasure. Timing and the moving patrol can affect who survives.
+
+For a separate river check, world **52690**, **Driftwood Atoll**, has a clear 28-unit shot between **(−97, 0)** and **(−69, 0)** across unwalkable water. At Briar Cay the rock between **(14, 74)** and **(14, 44)** blocks both directions. The headless tests place shooters at these exact points.
 
 ### Try a guarded bridge
 
@@ -73,4 +95,4 @@ The static game is in `dist`. It uses ordinary JavaScript, an HTML canvas and on
 | Plus / minus | Zoom |
 | Esc | Close a panel or pause |
 
-Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, scouting and alerts, travel to every site and back, bridge and ford routes, pursuit, port jobs, encounter outcomes, tactical orders, fighting and save migration. The tests use small stubs for display and storage and run independently of the browser.
+Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, scouting and alerts, travel to every site and back, bridge and ford routes, pursuit, port jobs, encounter outcomes, tactical orders, physical cover, firing angles, reload timing, fighting and save migration. The tests use small stubs for display and storage and run independently of the browser.

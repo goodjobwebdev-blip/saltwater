@@ -1,7 +1,7 @@
 "use strict";
 // Shore positions use a finer scale than the chart. Interpolating the survey
 // preserves the old bays, peninsulas and saved positions on the large map.
-const SHORE=3, LANDMARK_SIGHT=63, GUN_RANGE=34, COVER=12;
+const SHORE=3, LANDMARK_SIGHT=63, COVER=12;
 const CREW_SIGHT={open:63,jungle:42}, PATROL_SIGHT={open:41,jungle:20};
 function shoreIsland(base){
   const i={...base,rx:base.rx*SHORE,ry:base.ry*SHORE,w:base.w*SHORE,h:base.h*SHORE,img:null};
@@ -175,6 +175,7 @@ function prepareShore(resume=false){
   }
   prepareRiver(i,currentLand(),!e);
   i.terrain=footpaths(i,currentLand());
+  i.obstacles=shoreObstacles(i,currentLand());
   if(resume&&i.river){
     for(const unit of [...S.party,...e.foes]){
       if(!validWaypoints(unit))unit.route=landRoute(unit,unit.route.at(-1));
@@ -203,7 +204,7 @@ function crewSees(p){return S.party.some(m=>detects(m,p,CREW_SIGHT))}
 function inSight(foe){return foe.hp>0&&crewSees(foe)}
 function sheltered(m){return currentLand().cover.some(p=>dist(m,p)<=COVER)}
 function holdPosition(){
-  selected.forEach(j=>{const m=S.party[j];m.route=[];m.target=null});
+  selected.forEach(j=>{const m=S.party[j];m.route=[];m.target=null;m.holding=true});
   shoreTip=false;save();notify('Holding position • Defending against alerted foes',1.8);
 }
 function alertBand(idx,focus){
@@ -261,15 +262,25 @@ function flanking(attacker,target){
   return alive().some(ally=>{
     if(ally===attacker)return false;
     const d=dist(ally,target);
-    if(d>(ally.gun?GUN_RANGE:7))return false;
+    if(ally.gun?!inReach(ally,target):d>7)return false;
     return u*(ally.x-target.x)+v*(ally.y-target.y)<-.45*Math.hypot(u,v)*d;
   });
 }
 function battleInfo(){
   const e=currentLand(),visible=e.foes.filter(inSight);
   const count=visible.filter(f=>e.bands[f.group].alert).length;
-  if(paused&&visible.length>count)return '<div class="legend">Patrol sight • <span class="em">Open '+PATROL_SIGHT.open+'</span> · <span class="good">Jungle '+PATROL_SIGHT.jungle+'</span></div>';
-  return count?'<div class="legend"><span class="em">'+count+(count===1?' foe':' foes')+' in sight</span> &nbsp; Shield circles block alternate shots. Flank for extra cutlass damage.</div>':'';
+  if(!visible.length)return '';
+  const patrol=paused&&visible.length>count;
+  const sight=patrol?'Patrol sight • <span class="em">Open '+PATROL_SIGHT.open+'</span> · <span class="good">Jungle '+PATROL_SIGHT.jungle+'</span>':
+    '<span class="em">'+count+(count===1?' foe':' foes')+' in sight</span>';
+  if(paused&&selected.length===1&&lead().gun){
+    const m=lead(),n=visible.filter(f=>dist(m,f)<=GUN_RANGE).length;
+    const state=m.cool?'Reloading '+(Math.ceil(m.cool*10)/10).toFixed(1)+'s':'Ready';
+    return '<div class="legend">'+sight+' · '+state+' · '+n+' in range'+
+      (n?' · <span class="good">Green clear</span> · <span class="em">Orange blocked</span>':'')+'</div>';
+  }
+  if(patrol)return '<div class="legend">'+sight+'</div>';
+  return count?'<div class="legend">'+sight+' &nbsp; Shield circles block alternate shots. Flank for extra cutlass damage.</div>':'';
 }
 const scenes={
   guide:['A trail guide','A guide is heading back to the coast. She will trade her last hour of daylight for news of the sea lanes.',
@@ -346,6 +357,7 @@ function chooseEvent(cmd){
     S.gold-=12;S.cargo[2]+=2;msg='Loaded two crates of spices.';
   }else if(cmd==='duel'){
     band=makeBand(active,e,l,random(active.seed+431),3,'The red pennants');
+    active.obstacles=shoreObstacles(active,e);
     const r=random(active.seed+562);
     let enemyCenter=landPoint(active,{x:l.x*.72,y:l.y*.72},9);
     const away=Math.atan2(l.y-lead().y,l.x-lead().x);

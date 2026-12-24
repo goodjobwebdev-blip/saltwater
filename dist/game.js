@@ -176,6 +176,7 @@ function landPoint(i,p,level=2){
 function freeSpot(i,point,others,gap){
   if(!shoreWalkable(i,point.x,point.y,1.2))point=landPoint(i,point);
   const valid=p=>shoreWalkable(i,p.x,p.y,1.2)&&others.every(o=>dist(o,p)>=gap)
+    &&!i.obstacles?.some(o=>onStone(p,o,3))
     &&(!i.river||shoreClear(i,point,p));
   if(valid(point))return point;
   for(let radius=1;radius<35;radius+=1){
@@ -192,15 +193,15 @@ function land(){
   S.ashore=true;shoreTip=true;travelTip=false;paused=false;
   const i=active,e=currentLand();
   let start=copyPos(e.beach);
-  const unsafe=()=>e.foes.some(u=>u.hp&&dist(u,start)<PATROL_SIGHT.open+10)
+  const unsafe=()=>i.obstacles.some(o=>onStone(start,o,3))||e.foes.some(u=>u.hp&&dist(u,start)<PATROL_SIGHT.open+10)
     ||(i.river&&(!i.river.dry(start,12)||!landRoute(start,e.beach).length));
   for(let k=0;k<32&&unsafe();k++)start=landPoint(i,i.edge(k*TAU/32,13),13);
   for(const band of e.bands)if(!band.won)band.alert=false;
-  for(const f of e.foes)f.route=[];
+  for(const f of e.foes){f.route=[];f.pathAge=REPATH_DELAY}
   S.start=start;
   S.party.forEach((p,j)=>{
     let f=freeSpot(i,formation(start,j,S.party.length),S.party.slice(0,j),5.6);
-    Object.assign(p,f,{route:[],target:null,cool:.1+j*.1,shield:false});
+    Object.assign(p,f,{route:[],target:null,cool:.1+j*.1,shield:false,holding:false});
   });
   selectAll();discoverShore();resetCamera();save();notify(i.name+' • Follow the trails',2.6);
 }
@@ -279,11 +280,15 @@ function order(p,multi=false){
   shoreTip=false;
   selected.forEach((id,j)=>{
     let m=S.party[id];if(m.hp<=0)return;
+    if(attack&&m.gun){
+      m.target=e.foes.indexOf(foe);m.holding=false;
+      pursue(m,foe,true);return;
+    }
     let path=landRoute(m,attack?foe:formation(p,j,selected.length));
     if(!path.length&&!attack&&j)path=landRoute(m,landPoint(active,copyPos(p)));
     if(!path.length){notify('No clear path there.',1.8);return}
     m.target=attack?e.foes.indexOf(foe):null;
-    m.route=path;m.pathAge=0;
+    m.route=path;m.pathAge=0;m.holding=false;
   });
   if(attack)alertBand(foe.group);
   resetCamera(false);save();updateHUD();
@@ -304,6 +309,7 @@ function findLoot(l){
   log(active.name+' • '+msg);notify(msg);save();
 }
 function shoreTick(dt){
+  if(paused)return;
   const e=S.land[active.id],foes=e.foes.filter(f=>f.hp>0),pals=alive();
   fx=fx.filter(f=>(f.life-=dt)>0);
   if(!pals.length){embark(true);return}
@@ -311,20 +317,21 @@ function shoreTick(dt){
   const hostile=foes.filter(f=>e.bands[f.group].alert),visible=hostile.filter(inSight);
   function act(m,targets,bad){
     if(m.hp<=0)return;
-    m.cool=Math.max(0,m.cool-dt);m.pathAge=(m.pathAge||0)+dt;
+    m.cool=Math.max(0,m.cool-dt);m.pathAge=(m.pathAge??REPATH_DELAY)+dt;
     let focus=bad?null:e.foes[m.target];
     if(focus&&focus.hp<=0){m.target=null;m.route=[];focus=null}
     // Keep the last known route, but don't track a hidden opponent.
     if(focus&&!visible.includes(focus))focus=null;
-    let target=focus||near(m,targets.filter(v=>v.hp>0));
-    const range=m.gun?GUN_RANGE:6,canHit=target&&dist(m,target)<=range;
-    if((bad||focus)&&target){
-      if(canHit)m.route=[];
-      else if(!m.route.length||m.pathAge>.48){m.route=landRoute(m,target);m.pathAge=0}
+    let target=focus||autoTarget(m,targets);
+    if((bad||focus)&&target)pursue(m,target);
+    // Movement orders take precedence. Check the actual firing position
+    // after walking, including a step around the edge of a rock.
+    if(m.route.length&&(!bad||target)){
+      walkShore(m,dt*(bad?8:19)*shorePace(m));
+      if(!focus)target=autoTarget(m,targets);
     }
-    if(!bad||target)walkShore(m,dt*(bad?8:19)*shorePace(m));
-    if(canHit&&!m.cool){
-      m.cool=m.gun?(bad?2.45:1.55):(bad?1.8:1.03);
+    if(!m.cool&&target&&inReach(m,target)&&(bad||inSight(target))){
+      m.cool=m.gun?reloadTime(bad):(bad?1.8:1.03);
       const covered=bad&&m.gun&&sheltered(target);
       const blocked=covered&&!target.shield;
       if(covered)target.shield=!target.shield;
@@ -352,7 +359,7 @@ function shoreTick(dt){
     for(const unit of [a,b]){
       const f=unit===a?push:-push;
       const x=unit.x+dx*f,y=unit.y+dy*f;
-      if(!unit.route.length&&shoreWalkable(active,x,y,1)&&shoreClear(active,unit,{x,y})){
+      if(!unit.holding&&!unit.route.length&&shoreWalkable(active,x,y,1)&&shoreClear(active,unit,{x,y})){
         unit.x=x;unit.y=y;
       }
     }
@@ -460,7 +467,10 @@ function guide(){
     '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow tan trails to ? encounters and X finds. Tap each bend to stay on the trail or cut across the dark jungle. Trails boost walking speed by 25% and dense jungle slows it by 30% for both sides. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
     '<h2>River crossings</h2><p>Deep water blocks movement. Tap the wooden bridge for normal speed or look for pale water and stones. A ford slows both sides to half speed. Both crossings leave you exposed. Scout for guards from the leaves, then tap the far bank beyond your chosen crossing.</p>'+
     '<h2>Scouting</h2><p>Send one sailor ahead and use Hold to watch. The crew shares sightings. A leaf marks a sailor in dense jungle. Pause to see how far guards can spot you. Gold dots mark their reach on open ground and trails. Inside the green dotted line they can spot you even in jungle. Your crew waits until spotted or ordered to attack.</p>'+
-    '<p>Tap a visible enemy to attack and pursue. Each new band pauses the fight once. White dashes show your weapon range and red dashes show enemy range. Position sailors in a shield circle to block every other incoming shot. Hold stops the selected crew so they defend in place. Attack with a cutlass while a second sailor covers the far side to deal double damage. Wounded sailors recover at an inn. Losing the whole party costs 10% of your gold.</p>'+
+    '<h2>Clear shots</h2><p>Pause and select one sailor with a pistol. White dashes show your 34-unit reach and red dashes show enemy range. Up to three enemies in range get firing lines. Green means clear. An orange cross marks the first rock or ruin wall blocking fire in both directions.</p>'+
+    '<p>Walk around the stone to shoot. Climb on top and you are exposed. Rivers, plants and small stones let shots through. A shield circle stops every other incoming pistol shot that gets past the rock.</p>'+
+    '<p>Tap a visible enemy to pursue and look for a clear angle. Each new band pauses the fight once. Hold defends in place. A gold ring fills as a pistol reloads, then turns into a mint dot. Your crew needs 1.55 seconds. Advance during the enemy’s 2.45-second reload.</p>'+
+    '<p>Attack with a cutlass while another sailor covers the far side to deal double damage. A pistol needs a clear line to help. Wounded sailors recover at an inn. Losing the whole party costs 10% of your gold.</p>'+
     '<h2>Controls</h2><p>Space pauses time so you can issue orders ashore. Use 1–8 to select a sailor, Shift to group them, A for all, H to hold, M for the chart, L for the log and Esc to close.</p><div class="line">'+button('close','Back to voyage','gold')+'</div>';
 }
 function closeModal(){

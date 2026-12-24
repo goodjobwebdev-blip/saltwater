@@ -148,11 +148,6 @@ function rainforest(i,e){
     });
   }
 
-  for(const p of e.cover)place(p.y+6,()=>{
-    const x=Math.round(p.x),y=Math.round(p.y)-5;
-    rock(c,x-5,y,6,7);rock(c,x+2,y,5,4);rock(c,x+6,y+1,4,5);
-    bush(c,x-7,y+1,4,r,leafColors[2]);
-  });
   objects.sort((a,b)=>a.y-b.y).forEach(o=>o.draw());
   if(i.river)drawRiver(c,i);
   i.shade=paper(cvs.width,cvs.height);
@@ -175,12 +170,39 @@ function rainforest(i,e){
   box(b,g,0,0,161,161);
   return cvs;
 }
+// Dark-edged masonry and outcrops occupy exactly their cached footprints.
+// Stamp them last so foliage and the steps of a ruin cannot hide an edge.
+function drawStone(c,o){
+  const wall=[
+    'kkkkkkkkkkkkkkkkkk',
+    'khhhhkkhhhhkhhhhhk',
+    'kaaaaskaaaaksaaask',
+    'ksskaaaaaksaaakssk',
+    'kkkkkkkkkkkkkkkkkk'
+  ],rock=[
+    'kkkkkkkkkkkkkkkkkk',
+    'kkbhhhkkmmkkkbbmkk',
+    'kbhbbmmkbbmkkbbmpk',
+    'kbbbmmpkbbmmkbmppk',
+    'kmbmmpkmmmpkkmppsk',
+    'kmmpkkpmmpkbbmpssk',
+    'kpppskkppkmmppsskk',
+    'kkkkkkkkkkkkkkkkkk'
+  ];
+  sprite(c,o.kind==='rock'?rock:wall,o.x,o.y,{
+    k:'#263040',s:'#60493a',a:'#c18c54',h:'#ffe6a1',b:'#d1bea1',m:'#948a82',p:'#575668'
+  });
+}
 function drawForest(){
   const i=active,e=currentLand();
   i.img??=rainforest(i,e);
   i.paintedSites??=new Set();
+  let newSite=false;
   for(const l of e.loot)if(l.seen&&!i.paintedSites.has(l)){
-    landmark(i.img.getContext('2d'),l);i.paintedSites.add(l);
+    landmark(i.img.getContext('2d'),l);i.paintedSites.add(l);newSite=true;
+  }
+  for(const o of i.obstacles)if(o.source.seen&&(newSite||!i.paintedSites.has(o))){
+    drawStone(i.img.getContext('2d'),o);i.paintedSites.add(o);
   }
   const a=i.shade.getContext('2d');
   while(i.painted<e.explored.length){
@@ -226,10 +248,34 @@ function detectionEdge(patrol,sx,sy,radius,color){
   }
   ctx.restore();
 }
+function firingLines(m,visible,focus,sx,sy){
+  const nearby=visible.filter(f=>dist(m,f)<=GUN_RANGE);
+  nearby.sort((a,b)=>(b===focus)-(a===focus)||dist(m,a)-dist(m,b));
+  ctx.save();
+  ctx.lineCap='round';
+  for(const f of nearby.slice(0,3).reverse()){
+    const hit=shotBlocker(m,f);
+    if(hit&&!hit.stone.source.seen)continue;
+    ctx.setLineDash(hit?[7,6]:[]);
+    ctx.beginPath();ctx.moveTo(sx(m),sy(m));ctx.lineTo(sx(f),sy(f));
+    ctx.strokeStyle='#122939db';ctx.lineWidth=5;ctx.stroke();
+    ctx.strokeStyle=hit?'#ff8b47':'#79ffad';ctx.lineWidth=2.5;ctx.stroke();
+    if(hit){
+      const x=sx(hit),y=sy(hit);
+      ctx.setLineDash([]);
+      circle(x,y,7,'#40252a','#ff944e',1.5);
+      ctx.beginPath();
+      ctx.moveTo(x-3,y-3);ctx.lineTo(x+3,y+3);
+      ctx.moveTo(x+3,y-3);ctx.lineTo(x-3,y+3);
+      ctx.strokeStyle='#ffdcac';ctx.lineWidth=2;ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 function zones(i,e,sx,sy){
   for(const p of e.cover)if(p.seen){
     circle(sx(p),sy(p),COVER*scale,'#38d9b636','#a5efce',2);
-    shieldAt(ctx,sx(p),sy(p)-COVER*scale,clamp(2*scale,8,14));
+    shieldAt(ctx,sx(p)-COVER*scale,sy(p),clamp(2*scale,8,14));
   }
   if(!paused)return;
   const visible=e.foes.filter(inSight),patrol=visible.filter(f=>!e.bands[f.group].alert);
@@ -247,6 +293,7 @@ function zones(i,e,sx,sy){
     if(m.gun||selected.length===1)circle(sx(m),sy(m),scale*(m.gun?GUN_RANGE:6),'#3dddee0f','#c3fffad9',2);
   }
   ctx.setLineDash([]);
+  if(selected.length===1&&lead().gun)firingLines(lead(),visible,e.foes[lead().target],sx,sy);
 }
 function islandMap(canvas,large=false){
   const i=active,e=currentLand(),c=canvas.getContext('2d');
