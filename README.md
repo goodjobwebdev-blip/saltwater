@@ -26,7 +26,9 @@ This prototype abstracts port life into menus. Rival captains lead shore encount
 
 Going ashore expands the same coastline to three times its chart width and height. A trail from the beach leads to a camp. Each island has its own mix of traders, hidden cargo, guarded ruins, castaways and other discoveries. The crew uncovers ground as it travels. Tap the inset map or press M to send the selection across the island. Question marks signal choices. X marks a find. Walk away from an encounter to leave it for another visit.
 
-Fights pause when a new enemy band engages. White dashed circles show the selected crew’s weapon range and red circles show enemy range. Group orders move the crew together. Hold stops movement and keeps attacking enemies within range. Shield circles block alternate incoming pistol shots. Send a cutlass wielder to the opposite side of an enemy within another sailor’s reach to deal double damage.
+Each sailor and enemy moves at **125%** of their usual speed on tan trails, **100%** on open grass or sand and **70%** in dark green thickets. Click or tap each bend to follow a winding trail, or aim straight across the jungle for a shorter route. A single order goes directly toward the destination wherever the coastline allows. All three kinds of ground are walkable.
+
+Fights pause when a new enemy band engages. White dashed circles show the selected crew’s weapon range and red circles show enemy range. A group can spread out as its members cross different terrain. Hold stops movement and keeps attacking enemies within range. Shield circles block alternate incoming pistol shots. Send a cutlass wielder to the opposite side of an enemy within another sailor’s reach to deal double damage.
 
 Revisiting an island keeps decisions, cleared sites, explored ground and defeated enemies. Existing saves are upgraded when first visiting the expanded shore. A saved landing resumes paused.
 
@@ -47,4 +49,4 @@ The static game is in `dist`. It uses ordinary JavaScript, an HTML canvas and on
 | Plus / minus | Zoom |
 | Esc | Close a panel or pause |
 
-Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, navigation to treasure sites, port jobs, encounter outcomes, tactical orders, fighting and save migration. The tests use small stubs for display and storage and run independently of the browser.
+Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, navigation to treasure sites, port jobs, encounter outcomes, tactical orders, fighting and save migration. The tests use small stubs for display and storage and run independently of the browser.
