@@ -138,14 +138,44 @@ function shieldAt(c,x,y,r){
   poly(c,'#218c82',[-4,-4,0,-6,4,-4,3,2,0,5,-3,2]);
   box(c,'#75d9bc',-3,-4,3,6);c.restore();
 }
+function leafAt(x,y){
+  box(ctx,'#102f39',x-6,y-3,13,9);
+  box(ctx,'#102f39',x-3,y-6,10,10);
+  box(ctx,'#102f39',x-8,y+3,5,5);
+  box(ctx,'#76da72',x-4,y-1,7,5);
+  box(ctx,'#76da72',x-1,y-4,6,6);
+  box(ctx,'#daff9a',x-1,y-4,6,2);
+  for(let k=0;k<5;k++)box(ctx,'#235b36',x-6+k*2,y+4-k*2,2,2);
+}
+// Only outline the outside of overlapping patrol ranges.
+function detectionEdge(patrol,sx,sy,radius,color){
+  const r=radius*scale;
+  ctx.save();
+  for(const f of patrol){
+    ctx.beginPath();ctx.rect(0,0,width,height);
+    ctx.moveTo(sx(f)+r-2,sy(f));ctx.arc(sx(f),sy(f),r-2,0,TAU);
+    ctx.clip('evenodd');
+  }
+  ctx.lineCap='round';ctx.setLineDash([.1,8]);ctx.lineDashOffset=0;
+  for(const f of patrol){
+    circle(sx(f),sy(f),r,null,'#102f39cc',5);
+    circle(sx(f),sy(f),r,null,color,3);
+  }
+  ctx.restore();
+}
 function zones(i,e,sx,sy){
   for(const p of e.cover)if(p.seen){
     circle(sx(p),sy(p),COVER*scale,'#38d9b636','#a5efce',2);
     shieldAt(ctx,sx(p),sy(p)-COVER*scale,clamp(2*scale,8,14));
   }
   if(!paused)return;
+  const visible=e.foes.filter(inSight),patrol=visible.filter(f=>!e.bands[f.group].alert);
+  if(patrol.length){
+    detectionEdge(patrol,sx,sy,PATROL_SIGHT.open,'#ffda73');
+    detectionEdge(patrol,sx,sy,PATROL_SIGHT.jungle,'#90e7c2');
+  }
   ctx.setLineDash([6,5]);
-  for(let f of e.foes)if(f.hp&&inSight(f)){
+  for(const f of visible){
     const range=f.gun?GUN_RANGE:6;
     circle(sx(f),sy(f),range*scale,'#ff443013','#ff907bcc',1.8);
   }
@@ -174,7 +204,7 @@ function islandMap(canvas,large=false){
     if(large){c.font='22px Salt,monospace';c.textAlign='center';c.fillStyle='#242632';c.fillText(scenes[p.kind]?'?':'X',x(p),y(p)+8)}
   }
   if(large)for(const p of e.cover)if(p.seen)shieldAt(c,x(p),y(p),12);
-  for(const p of e.foes)if(p.hp&&inSight(p))dot(p,'#ff5b50',4);
+  for(const p of e.foes)if(inSight(p))dot(p,'#ff5b50',4);
   for(const j of [...S.party.keys()].reverse())if(S.party[j].hp>0)dot(S.party[j],j?'#77efff':'#ffb938',j?4:6);
   if(!large){
     c.strokeStyle='#fff7d4be';c.lineWidth=2;

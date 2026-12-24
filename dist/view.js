@@ -183,12 +183,13 @@ function shoreView(){
     textStyle(Math.round(size*1.34));ctx.fillStyle='#ffda65';ctx.fillText(pick?'?':'X',x+1,y+1);
   }
   for(let j of selected){
-    const m=S.party[j];
+    const m=S.party[j],target=e.foes[m.target];
+    if(target&&!inSight(target))continue;
     if(m===lead()||selected.length<=2||m.target!==lead().target)drawCourse(m,i,'#fbffea');
-    const target=e.foes[m.target];
-    if(target&&target.hp&&inSight(target))circle(sx(target),sy(target),r+5,null,'#ffec82',2);
+    if(target)circle(sx(target),sy(target),r+5,null,'#ffec82',2);
   }
   for(let f of fx){
+    if(!crewSees(f.foe))continue;
     if(f.flank){
       const x=X(i.x+f.tx),y=Y(i.y+f.ty)-30-(.55-f.life)*36;
       textStyle(17);ctx.fillStyle='#132436';ctx.fillText('Flank!',x+2,y+2);ctx.fillStyle='#ffdc76';ctx.fillText('Flank!',x,y);
@@ -211,6 +212,7 @@ function shoreView(){
       box(ctx,bad?'#ff7562':'#a8ee84',x-r,y-r-9,Math.ceil(r*2*m.hp/m.max),3);
     }
     if(!bad&&sheltered(m))shieldAt(ctx,x+r,y+r,7);
+    if(!bad&&concealed(m))leafAt(x-r-3,y+r+3);
     if(bad&&m.max===4){textStyle(14);ctx.fillStyle='#fff9bf';ctx.fillText('!',x,y-r-18)}
   }
   e.foes.forEach((m,j)=>dot(m,j,true));

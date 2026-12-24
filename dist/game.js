@@ -3,6 +3,7 @@ const $=s=>document.querySelector(s), ocean=$('#ocean');
 const storageKey='saltwind-v1',goods=['Timber','Coffee','Spices','Pearls'],bases=[8,13,22,32],capacity=24;
 let S,isles,active=null,selected=[],paused=false,modal='',tab='Market',lastFocus,saveOK=true;
 let notice='',until=0,travelTip=true,shoreTip=true,fx=[],portMsg='',selectedPort=null;
+let lastBattleInfo='';
 const labels=['Sol','Kit','Bo','Nell','Pip','Mar','Juno','Rey','Finn','Lux','Uma','Tess','Ada'];
 const hired=(j,gun=false)=>({name:labels[j],gun,hp:j?3:5,max:j?3:5});
 const cargo=()=>S.cargo.reduce((a,b)=>a+b,0);
@@ -212,7 +213,7 @@ function landRoute(unit,p){
   return route(unit,p,(x,y)=>active.z(x,y)>=.4,{x:active.w,y:active.h},2);
 }
 function order(p,multi=false){
-  const e=S.land[active.id],mate=near(p,alive()),foe=near(p,e.foes.filter(f=>f.hp>0&&inSight(f))),chest=near(p,e.loot.filter(l=>l.seen&&!l.done));
+  const e=S.land[active.id],mate=near(p,alive()),foe=near(p,e.foes.filter(inSight)),chest=near(p,e.loot.filter(l=>l.seen&&!l.done));
   if(chest&&dist(p,chest)<5&&chest.deferred&&alive().some(m=>dist(m,chest)<9)){
     beginEncounter(e,chest);return;
   }
@@ -229,6 +230,7 @@ function order(p,multi=false){
     m.target=attack?e.foes.indexOf(foe):null;
     m.route=landRoute(m,attack?foe:formation(p,j,selected.length));m.pathAge=0;
   });
+  if(attack)alertBand(foe.group);
   resetCamera(false);save();updateHUD();
 }
 function findLoot(l){
@@ -251,12 +253,14 @@ function shoreTick(dt){
   fx=fx.filter(f=>(f.life-=dt)>0);
   if(!pals.length){embark(true);return}
   if(patrols(e,pals,dt))return;
-  const hostile=foes.filter(f=>e.bands[f.group].alert);
+  const hostile=foes.filter(f=>e.bands[f.group].alert),visible=hostile.filter(inSight);
   function act(m,targets,bad){
     if(m.hp<=0)return;
     m.cool=Math.max(0,m.cool-dt);m.pathAge=(m.pathAge||0)+dt;
     let focus=bad?null:e.foes[m.target];
     if(focus&&focus.hp<=0){m.target=null;m.route=[];focus=null}
+    // Keep the last known route, but don't track a hidden opponent.
+    if(focus&&!visible.includes(focus))focus=null;
     let target=focus||near(m,targets.filter(v=>v.hp>0));
     const range=m.gun?GUN_RANGE:6,canHit=target&&dist(m,target)<=range;
     if((bad||focus)&&target){
@@ -264,14 +268,14 @@ function shoreTick(dt){
       else if(!m.route.length||m.pathAge>.48){m.route=landRoute(m,target);m.pathAge=0}
     }
     if(!bad||target)walk(m,dt*(bad?8:19)*shorePace(m));
-    if(canHit&&!m.cool&&(bad||e.bands[target.group].alert)){
+    if(canHit&&!m.cool){
       m.cool=m.gun?(bad?2.45:1.55):(bad?1.8:1.03);
       const covered=bad&&m.gun&&sheltered(target);
       const blocked=covered&&!target.shield;
       if(covered)target.shield=!target.shield;
       const flank=!bad&&!m.gun&&flanking(m,target);
       if(!blocked)target.hp=Math.max(0,target.hp-(flank?2:1));
-      fx.push({x:m.x,y:m.y,tx:target.x,ty:target.y,gun:m.gun,life:flank?.55:.27,bad,blocked,flank});
+      fx.push({x:m.x,y:m.y,tx:target.x,ty:target.y,foe:bad?m:target,gun:m.gun,life:flank?.55:.27,bad,blocked,flank});
       if(!target.hp&&!bad)victory(e,target.group);
       if(!target.hp&&bad){
         selected=selected.filter(j=>S.party[j].hp>0);
@@ -281,7 +285,7 @@ function shoreTick(dt){
       updateHUD();
     }
   }
-  for(const m of pals)act(m,foes,false);
+  for(const m of pals)act(m,visible,false);
   for(const m of hostile)act(m,pals,true);
   // Keep stationary fighters individually selectable even in a melee.
   const fighters=[...pals,...foes];
@@ -296,15 +300,18 @@ function shoreTick(dt){
     }
   }
   if(!alive().length){embark(true);return}
+  // A step out of a thicket can expose a sailor before the next patrol move.
+  for(const f of foes)if(!e.bands[f.group].alert&&spotsCrew(f,pals))return;
   // Save explored ground at the same positions a reload will restore.
   discoverShore();
+  if(battleInfo()!==lastBattleInfo)updateHUD();
   for(const l of e.loot){
     if(l.done)continue;
     const distance=dist(near(l,alive()),l);
     if(l.deferred&&distance>12)l.deferred=false;
     if(distance>6||l.deferred)continue;
     if(scenes[l.kind]){
-      if(hostile.some(f=>f.hp>0&&inSight(f)))continue;
+      if(hostile.some(inSight))continue;
       beginEncounter(e,l);return;
     }
     if(l.kind==='chest'&&e.bands[0]&&!e.bands[0].won)continue;
@@ -337,7 +344,8 @@ function updateHUD(){
   $('[data-do=chart]').ariaLabel=active?'Island map':'Sea chart';
   if(active){
     const members=S.party.map((m,j)=>button('select-'+j,'<span><i style="--c:'+(j?'#53d4ff':'#ffce42')+'"></i>'+ico(m.gun?'gun':'sword')+'</span><div class="hp"><b style="width:'+100*m.hp/m.max+'%"></b></div>','unit'+(selected.includes(j)?' selected':''),!m.hp,(j?'':'Captain ')+m.name+' • '+m.hp+' HP • '+(m.gun?'Pistol':'Cutlass'))).join('');
-    controls=battleInfo()+(shoreTip?'<div class="legend">Speed • Tan trails 125% · Open 100% · Dark jungle 70%</div>':'')+
+    lastBattleInfo=battleInfo();
+    controls=(lastBattleInfo||(shoreTip?'<div class="legend">Speed • Tan trails 125% · Open 100% · Dark jungle 70%</div>':''))+
       '<div class="bar plank">'+button('all','All',selected.length===alive().length?'gold':'soft',false,'Select all crew')+members+button('hold','Hold','soft',false,'Stop and defend in place')+button('embark','Board ship','soft')+'</div>';
   }else if(here()){
     let i=here();
@@ -392,7 +400,8 @@ function guide(){
   return '<h2>At sea</h2><p>Click water to sail or an island to drop anchor. Click a tiny palm sandbar to search for flotsam. Drag to look around. The compass centers your ship. Use the chart to plot longer routes.</p>'+
     '<h2>Build your fortune</h2><p>Anchor symbols mark ports. Buy local specialties and sell them where demand is high. Jobs pay for deliveries and dock work. A day passes after a long crossing, shore visit or night at the inn.</p>'+
     '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow tan trails to ? encounters and X finds. Tap each bend to stay on the trail or cut across the dark jungle. Trails boost walking speed by 25% and dense jungle slows it by 30% for both sides. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
-    '<p>A fight pauses when a new group engages. The dashed circles show your pistol range and red circles show enemy range. Position sailors in a shield circle to block every other incoming shot. Hold stops the selected crew so they defend in place. Attack with a cutlass while a second sailor covers the far side to deal double damage. Select an enemy to pursue them. Wounded sailors recover at an inn. Losing the whole party costs 10% of your gold.</p>'+
+    '<h2>Scouting</h2><p>Send one sailor ahead and use Hold to watch. The crew shares sightings. A leaf marks a sailor in dense jungle. Pause to see how far guards can spot you. Gold dots mark their reach on open ground and trails. Inside the green dotted line they can spot you even in jungle. Your crew waits until spotted or ordered to attack.</p>'+
+    '<p>Tap a visible enemy to attack and pursue. Each new band pauses the fight once. White dashes show your weapon range and red dashes show enemy range. Position sailors in a shield circle to block every other incoming shot. Hold stops the selected crew so they defend in place. Attack with a cutlass while a second sailor covers the far side to deal double damage. Wounded sailors recover at an inn. Losing the whole party costs 10% of your gold.</p>'+
     '<h2>Controls</h2><p>Space pauses time so you can issue orders ashore. Use 1–8 to select a sailor, Shift to group them, A for all, H to hold, M for the chart, L for the log and Esc to close.</p><div class="line">'+button('close','Back to voyage','gold')+'</div>';
 }
 function closeModal(){
