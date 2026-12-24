@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s), ocean=$('#ocean');
 const storageKey='saltwind-v1',goods=['Timber','Coffee','Spices','Pearls'],bases=[8,13,22,32],capacity=24;
 let S,isles,active=null,selected=[],paused=false,modal='',tab='Market',lastFocus,saveOK=true;
 let notice='',until=0,travelTip=true,shoreTip=true,fx=[],portMsg='',selectedPort=null;
-let lastBattleInfo='',grouping=false;
+let lastBattleInfo='',lastObjective='',grouping=false;
 const labels=['Sol','Kit','Bo','Nell','Pip','Mar','Juno','Rey','Finn','Lux','Uma','Tess','Ada'];
 const hired=(j,gun=false)=>({name:labels[j],gun,hp:j?3:5,max:j?3:5});
 const cargo=()=>S.cargo.reduce((a,b)=>a+b,0);
@@ -155,11 +155,11 @@ function shoreWalkable(i,x,y,level=.4){
   return i.z(x,y)>=level&&i.river?.tile(x,y)!==DEEP;
 }
 // Check the entire sweep, including smoothing, steering and separation steps.
-function shoreClear(i,a,b,closed){
+function shoreClear(i,a,b,closed,level=.4){
   if(i.river&&!i.river.clear(a,b,closed))return false;
   const n=Math.max(1,Math.ceil(dist(a,b)/.8));
   for(let k=1;k<=n;k++){
-    if(i.z(a.x+(b.x-a.x)*k/n,a.y+(b.y-a.y)*k/n)<.4)return false;
+    if(i.z(a.x+(b.x-a.x)*k/n,a.y+(b.y-a.y)*k/n)<level)return false;
   }
   return true;
 }
@@ -207,6 +207,7 @@ function land(){
 }
 function embark(lost=false){
   if(!active)return;
+  finishRescue(currentLand(),lost?'defeated':'abandoned');
   if(lost){
     let fee=Math.floor(S.gold*.1);S.gold-=fee;S.party[0].hp=3;
     let text='Rescued at sea. Lost '+fee+' gold.';log(text);notify(text);
@@ -236,11 +237,11 @@ function selectUnit(j,multi=false){
   else selected.push(j);
   updateHUD();
 }
-function landRoute(unit,p,closed){
-  const i=active,ok=(x,y)=>shoreWalkable(i,x,y);
-  if(!ok(unit.x,unit.y)||!ok(p.x,p.y))return [];
-  const clear=i.river?(a,b)=>shoreClear(i,a,b,closed):null;
-  if(clear&&(!clear(unit,unit)||!clear(p,p)))return [];
+function landRoute(unit,p,closed,level=.4){
+  const i=active,ok=(x,y)=>shoreWalkable(i,x,y,level);
+  if(!shoreWalkable(i,unit.x,unit.y)||!ok(p.x,p.y))return [];
+  const clear=i.river||level>.4?(a,b)=>shoreClear(i,a,b,closed,level):null;
+  if(i.river&&(!shoreClear(i,unit,unit,closed)||!clear(p,p)))return [];
   // route() can stop at its closest cell. Never issue that partial order.
   for(const step of i.river?[4,2,1]:[2,1]){
     const path=route(unit,p,ok,{x:i.w,y:i.h},step,clear);
@@ -264,8 +265,11 @@ function walkShore(unit,step){
   }
   walk(unit,step);
 }
+function openSite(e,l){
+  return l.seen&&!l.done&&!(e.rescue?.state==='escort'&&l===e.loot[e.rescue.site]);
+}
 function order(p,multi=false){
-  const e=S.land[active.id],mate=near(p,alive()),foe=near(p,e.foes.filter(inSight)),chest=near(p,e.loot.filter(l=>l.seen&&!l.done));
+  const e=currentLand(),mate=near(p,alive()),foe=near(p,e.foes.filter(inSight)),chest=near(p,e.loot.filter(l=>openSite(e,l)));
   if(chest&&dist(p,chest)<5&&chest.deferred&&alive().some(m=>dist(m,chest)<9)){
     beginEncounter(e,chest);return;
   }
@@ -277,6 +281,11 @@ function order(p,multi=false){
   else if(chest&&dist(chest,p)<8){p=chest;chest.deferred=false}
   else if(active.z(p.x,p.y)<-4){notify('Choose a spot on the island.');return}
   else if(active.river?.tile(p.x,p.y)===DEEP){notify('Deep water • Find a bridge or ford.',1.8);return}
+  moveSelection(p,attack?foe:null);
+}
+// A direct order to the landing must work even when someone is already there.
+function moveSelection(p,foe=null){
+  const e=currentLand(),attack=!!foe;
   shoreTip=false;
   let engage=false;
   selected.forEach((id,j)=>{
@@ -331,7 +340,8 @@ function shoreTick(dt){
     // Keep an explicit route ahead of pursuit until the sailor arrives.
     if(!m.route.length)m.prepared=false;
   }
-  if(patrols(e,pals,dt))return;
+  const prisoner=e.rescue?.prisoner,targets=prisoner?[...pals,prisoner]:pals;
+  if(patrols(e,targets,dt))return;
   const hostile=foes.filter(f=>e.bands[f.group].alert),visible=hostile.filter(inSight);
   function act(m,targets,bad){
     if(m.hp<=0)return;
@@ -366,7 +376,7 @@ function shoreTick(dt){
       fx.push({x:m.x,y:m.y,tx:target.x,ty:target.y,foe:bad?m:target,gun:m.gun,life:flank?.55:.27,bad,blocked,flank});
       if(bad&&m.gun&&target.hp&&target.gun)seekCover(m,target);
       if(!target.hp&&!bad)victory(e,target.group);
-      if(!target.hp&&bad){
+      if(!target.hp&&bad&&target!==prisoner){
         selected=selected.filter(j=>S.party[j].hp>0);
         if(!selected.length)selectAll();
         notify(target.name+' is down. Rest at a port to recover.');
@@ -375,7 +385,8 @@ function shoreTick(dt){
     }
   }
   for(const m of pals)act(m,visible,false);
-  for(const m of hostile)act(m,pals,true);
+  if(prisoner)followGuide(e.rescue,dt);
+  for(const m of hostile)act(m,targets,true);
   // Keep stationary fighters individually selectable even in a melee.
   const fighters=[...pals,...foes];
   for(let j=1;j<fighters.length;j++)for(let k=0;k<j;k++){
@@ -392,13 +403,20 @@ function shoreTick(dt){
     }
   }
   if(!alive().length){embark(true);return}
+  checkExtraction(e);
   // A step out of a thicket can expose a sailor before the next patrol move.
-  for(const f of foes)if(!e.bands[f.group].alert&&spotsCrew(f,pals))return;
+  for(const f of foes)if(!e.bands[f.group].alert&&spotsCrew(f,targets))return;
   // Save explored ground at the same positions a reload will restore.
   discoverShore();
-  if(battleInfo()!==lastBattleInfo)updateHUD();
+  if(paused)return;
+  if(battleInfo()!==lastBattleInfo||rescueHUD(e)!==lastObjective)updateHUD();
   for(const l of e.loot){
     if(l.done)continue;
+    if(e.rescue&&l===e.loot[e.rescue.site]){
+      releasePrisoner(e);
+      if(paused)return;
+      continue;
+    }
     const distance=dist(near(l,alive()),l);
     if(l.deferred&&distance>12)l.deferred=false;
     if(distance>6||l.deferred)continue;
@@ -441,7 +459,8 @@ function updateHUD(){
       (j?'':'Captain ')+m.name+' • '+m.hp+' HP • '+(m.gun?'Pistol':'Cutlass')+(m.holdFire?' • Holding fire':''))).join('');
     const held=selected.filter(j=>S.party[j].holdFire).length;
     lastBattleInfo=battleInfo();
-    controls=(lastBattleInfo||(shoreTip?'<div class="legend">Speed • Tan trails 125% · Open 100% · Dark jungle 70%</div>':''))+
+    lastObjective=rescueHUD(currentLand());
+    controls=lastObjective+(lastBattleInfo||(shoreTip?'<div class="legend">Speed • Tan trails 125% · Open 100% · Dark jungle 70%</div>':''))+
       '<div class="bar plank"><div class="squad">'+button('all','All',selected.length===alive().length?'gold':'soft',false,'Select all crew')+
       button('group','+',grouping?'gold':'soft',false,grouping?'Finish group selection':'Add or remove sailors')+members+'</div>'+
       '<div class="commands">'+button('hold','Hold','soft',false,'Hold position (H)')+
@@ -502,6 +521,7 @@ function guide(){
     '<h2>Build your fortune</h2><p>Anchor symbols mark ports. Buy local specialties and sell them where demand is high. Jobs pay for deliveries and dock work. A day passes after a long crossing, shore visit or night at the inn.</p>'+
     '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow tan trails to ? encounters and X finds. Tap each bend to stay on the trail or cut across the dark jungle. Trails boost walking speed by 25% and dense jungle slows it by 30% for both sides. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
     '<h2>River crossings</h2><p>Deep water blocks movement. Tap the wooden bridge for normal speed or look for pale water and stones. A ford slows both sides to half speed. Both crossings leave you exposed. Scout for guards from the leaves, then tap the far bank beyond your chosen crossing.</p>'+
+    '<h2>Rescue at the outpost</h2><p>Reach the pink prisoner unseen, pay nearby guards or defeat them. The prisoner follows the sailor who frees them. Protect them on the way back to the white landing. To beach sends your selection there. Bring the prisoner and a living sailor back for '+RESCUE_REWARD+' gold. Boarding early ends the escort.</p>'+
     '<h2>Scouting</h2><p>Send one sailor ahead and use Hold to watch. The crew shares sightings. A leaf marks a sailor in dense jungle. Pause to see how far guards can spot you. Gold dots mark their reach on open ground and trails. Inside the green dotted line they can spot you even in jungle. Your crew waits until spotted or ordered to attack.</p>'+
     '<h2>Clear shots</h2><p>Pause and select one sailor with a pistol. White dashes show your 34-unit reach and red dashes show enemy range. Up to three enemies in range get firing lines. Green means clear. An orange cross marks the first rock or ruin wall blocking fire in both directions.</p>'+
     '<p>Walk around the stone to shoot. Climb on top and you are exposed. Rivers, plants and small stones let shots through. A shield circle stops every other incoming pistol shot that gets past the rock.</p>'+
@@ -531,6 +551,11 @@ function show(mode){
   }
   if(mode==='log'){title="Captain's log";html=journal()}
   if(mode==='guide'){title='How to play';img='map';html=guide()}
+  if(mode==='abandon'){
+    title='Leave the prisoner?';img='anchor';
+    html='<p>Boarding now ends the rescue for good. You’ll receive no reward.</p><div class="vertical">'+
+      button('close','Continue escort','gold')+button('abandon','Leave the prisoner and board')+'</div>';
+  }
   if(mode==='encounter'){
     const event=currentLand().loot[S.event];title=scenes[event.story||event.kind][0];img='palm';html=encounterHTML();
   }
@@ -573,7 +598,10 @@ function action(cmd,shift){
     case 'home':resetCamera();break;
     case 'stop':S.ship.route=[];S.goal=null;S.shoal=null;save();updateHUD();break;
     case 'land':land();break;
-    case 'embark':embark();break;
+    case 'embark':if(active&&currentLand().rescue?.prisoner)show('abandon');else embark();break;
+    case 'abandon':if(modal==='abandon'){closeModal();embark()}break;
+    case 'ransom':payRansom();break;
+    case 'beach':moveSelection(S.start);break;
     case 'all':selectAll();resetCamera(false);updateHUD();break;
     case 'group':grouping=!grouping;notify(grouping?'Tap sailors to add or remove • + to finish':'Group selected',2);break;
     case 'select':selectUnit(j,shift||grouping);resetCamera(false);break;

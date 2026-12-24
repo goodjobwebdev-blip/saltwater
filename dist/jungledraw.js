@@ -321,14 +321,18 @@ function islandMap(canvas,large=false){
     c.drawImage(i.img,w/2-i.w*z,h/2-i.h*z,i.img.width*z,i.img.height*z);
     c.drawImage(i.shade,w/2-i.w*z,h/2-i.h*z,i.img.width*z,i.img.height*z);
   }
-  dot(S.start,'white',5);
-  for(const p of e.loot)if(!p.done&&p.seen){
+  const rescue=e.rescue;
+  dot(S.start,'white',rescue?.prisoner?9:5);
+  for(const p of e.loot)if(openSite(e,p)){
+    if(rescue?.known&&p===e.loot[rescue.site])continue;
     dot(p,'#ffda56',large?10:6);
     if(large){c.font='22px Salt,monospace';c.textAlign='center';c.fillStyle='#242632';c.fillText(scenes[p.kind]?'?':'X',x(p),y(p)+8)}
   }
   if(large)for(const p of e.cover)if(p.seen)shieldAt(c,x(p),y(p),12);
   for(const p of e.foes)if(inSight(p))dot(p,'#ff5b50',4);
   for(const j of [...S.party.keys()].reverse())if(S.party[j].hp>0)dot(S.party[j],j?'#77efff':'#ffb938',j?4:6);
+  if(rescue?.known&&rescue.state==='held')dot(e.loot[rescue.site],PRISONER_COLOR,7);
+  if(rescue?.prisoner)dot(rescue.prisoner,PRISONER_COLOR,5);
   if(!large){
     c.strokeStyle='#fff7d4be';c.lineWidth=2;
     c.strokeRect(w/2+(cam.x-i.x-width/2/scale)*z,h/2+(cam.y-i.y-baseY/scale)*z,width*z/scale,height*z/scale);
@@ -345,7 +349,8 @@ function drawLocalChart(){
     const rect=chart.getBoundingClientRect();
     const p=project((ev.clientX-rect.x)*chart.width/rect.width,(ev.clientY-rect.y)*chart.height/rect.height);
     if(active.z(p.x,p.y)<-3)return;
-    const target=near(p,currentLand().loot.filter(l=>l.seen&&!l.done));
+    const e=currentLand(),target=near(p,e.loot.filter(l=>openSite(e,l)));
+    if(e.rescue?.prisoner&&dist(p,S.start)<14){closeModal();moveSelection(S.start);return}
     closeModal();order(target&&dist(target,p)<12?target:p);
   };
 }

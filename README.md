@@ -67,6 +67,27 @@ Pause and select **one sailor with a pistol**. The white dashed circle reaches *
 
 An enemy with a pistol may duck behind nearby stone while reloading after firing at one of your shooters. Watch for the orange cross and move a second shooter around the obstacle. Each defender can make one such retreat per landing.
 
+### Rescue at the outpost
+
+Some new wilderness outposts hold a prisoner. Others still charge a toll. When a sailor spots a captive, the game pauses. Look for a **pink dot** on the ground and island map. The objective above your crew bar shows your options.
+
+- **Sneak.** Use Hold Fire, scout from the leaves and watch the moving lookout. Send one sailor to the pink dot while the guards are unaware. Hold Fire alone cannot hide you.
+- **Pay.** With a sailor near the outpost, choose **Pay 25 gold**. The guards leave. Walk to the prisoner to cut the ropes.
+- **Fight.** Defeat the outpost guards, then reach the prisoner. The guards carry no separate bounty.
+
+Release pauses the action. The prisoner has **3 HP** and follows the sailor named above the crew bar. If that sailor falls, the closest survivor takes over. Select the escort and use **To beach** to send them to the white landing. You can also tap the landing on the chart. Both commands move only the selected crew. Pause to give the others separate orders to cover the retreat.
+
+The prisoner walks at 17 units per second on open ground, slows to half speed in a ford and can take fire. Watch the pink dot catch up. The rescue pays **75 gold once**, when the prisoner and a living sailor are inside the white circle at the landing. The log records the outcome.
+
+You can leave before cutting the ropes and come back. A paid ransom or defeated guards stay resolved. After release, confirming **Board ship**, losing the prisoner or losing the whole crew ends the mission permanently without a reward. Reloading ashore resumes paused with the escort and orders intact.
+
+### Try the Turtle Atoll rescue
+
+1. Use a fresh browser profile. Open the log, choose **New voyage**, enter **941768** and sail northeast to **Emerald Bay**. From there, sail directly to **Turtle Atoll**. On the sea chart it’s the question mark southeast of Brinebay, about two thirds across and three quarters down.
+2. Go ashore at **(−108, −123)**. Select **Bo** with **3**. On the island chart, tap **(147, −18)**, about 73% across and 46% down. Bo heads east through the ford. The first sighting pauses the game.
+3. Choose **Pay 25 gold** and resume. When Bo reaches the prisoner, choose **To beach** and resume. Watch for the pink dot in the ford near **(89, −57)**. Pause and reload there, then resume. With no other purchases or finds, the balance goes from 120 to 95 and finally **170 gold**. Board and revisit to check that the reward stays paid.
+4. On a fresh run, try Bo with **Hold Fire** and slip past the patrol without paying. For a fight, take **All**, move south of the prisoner toward **(142, 7)** and focus fire on visible guards. Bring a survivor back to the pink dot.
+
 ### Try an ambush at Briar Cay
 
 Use a fresh profile and world **374994**. Sail northeast to **Briar Cay** and go ashore.
@@ -117,3 +138,5 @@ The static game is in `dist`. It uses ordinary JavaScript, an HTML canvas and on
 | Esc | Close a panel or pause |
 
 Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, scouting and alerts, travel to every site and back, bridge and ford routes, pursuit, port jobs, encounter outcomes, tactical orders, physical cover, firing angles, reload timing, coordinated ambushes, enemy retreats and save migration. The tests use small stubs for display and storage and run independently of the browser.
+
+The same suite checks all three rescue approaches at Turtle Atoll, a mid-ford reload, a bridge detour, covering fire, defeat, abandonment and repeat visits. Run `node tools/check-river-chart.cjs` for chart hints and river mouths. The [browser tests](docs/browser-testing.md) include a ransom and extraction on desktop and touch screens.

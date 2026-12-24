@@ -29,7 +29,7 @@ Use the checklist on `main` as the record of progress. The next phase is the fir
 
 - [x] **P04 · Clear shots.** Rocks and ruin walls interrupt shots for both sides. Show whether a selected shooter has a clear shot and when the pistol will be ready again.
 - [x] **P05 · Ambushes.** Give a hold-fire order while paused, move a second group around a patrol and open fire on command. Give defenders a chance to take cover.
-- [ ] **P06 · Rescue at the outpost.** Get a captive back to the beach by sneaking, bargaining or fighting. Remember the outcome and award the rescue only once.
+- [x] **P06 · Rescue at the outpost.** Get a captive back to the beach by sneaking, bargaining or fighting. Remember the outcome and award the rescue only once.
 
 ### v0.5 · Brothers in Arms
 
