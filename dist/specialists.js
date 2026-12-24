@@ -46,7 +46,7 @@ function selectedMedic(){
 function treatmentHUD(medic){
   const orders=S.party.filter(m=>m.treatment).map(m=>
     m.name+(m.route.length?' moving to ':' treating ')+S.party[m.treatment.patient].name);
-  if(medic&&!medic.treatment&&S.party.some(m=>!m.hp))orders.push('Tap a fallen sailor to treat • '+TREAT_SECONDS+'s');
+  if(medic&&!medic.treatment&&S.party.some(m=>!m.hp))orders.push('Tap a fallen sailor to treat • '+treatmentSeconds(medic)+'s');
   return orders.length?'<div class="objective good">'+orders.join(' · ')+'</div>':'';
 }
 function cancelTreatment(m){
@@ -91,8 +91,9 @@ function updateTreatment(m,hostile,dt){
   }
   if(!job.elapsed)updateHUD();
   job.elapsed+=dt;
-  if(job.elapsed<TREAT_SECONDS)return;
+  if(job.elapsed<treatmentSeconds(m))return;
   cancelTreatment(m);m.dressing=false;p.hp=1;
+  earnXP(m,xpRewards.treatment);
   const msg=m.name+' stabilized '+p.name+' • 1 HP';
   log(msg);notify(msg);save();
 }

@@ -10,7 +10,7 @@ function querySelector(key) {
   return controls.get(key);
 }
 const documentStub = {body: querySelector('body'), querySelector, addEventListener(type,fn) { this[type]=fn }};
-const game = ['world','game','jungle','rivers','combat','specialists','rescue','jungledraw','town','townmap','townvisit'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
+const game = ['world','game','jungle','rivers','combat','specialists','veterans','rescue','jungledraw','town','townmap','townvisit'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 const suite = `
 function resetCamera() {}
 function layoutTown() { town.map={drawCourse(){}} }
@@ -921,6 +921,8 @@ function tests() {
       }
     }
     function returnTrip(crossing,reload){
+      const xp=S.party.map(m=>m.xp);
+      xp[mission().guide]+=3;
       const gold=S.gold,seen=new Set();
       selectUnit(mission().guide);
       if(crossing===BRIDGE)order(active.river.bridge.near);
@@ -958,10 +960,13 @@ function tests() {
       assert.equal(mission().state,'saved');
       assert.equal(S.gold,gold+75);assert.equal(S.treasure,1);
       assert.match(S.log[0].s,/safe at the beach/);
+      assert.deepEqual(S.party.map(m=>m.xp),xp);
       roundTrip();pause();tick();embark();roundTrip();land();
       assert.equal(mission().state,'saved');assert(!mission().prisoner&&post().done);
       assert.equal(S.gold,gold+75);assert.equal(S.treasure,1);
       assert.equal(S.log.filter(l=>l.s.includes('safe at the beach')).length,1);
+      finishRescue(currentLand(),'saved');
+      assert.deepEqual(S.party.map(m=>m.xp),xp);
     }
     approach('sneak');
     const released=JSON.stringify(S);
@@ -979,6 +984,7 @@ function tests() {
     assert(active&&mission().prisoner&&paused);
     action('embark');action('abandon');
     assert(!active);roundTrip();land();
+    assert(S.party.every(m=>m.xp===0));
     assert.equal(mission().state,'abandoned');assert(!mission().prisoner&&post().done);
     assert.equal(S.gold,120);assert.equal(S.treasure,0);
     resumeEscort();
@@ -1098,11 +1104,13 @@ function tests() {
   }
   {
     const e=scoutAt(3,42),m=lead(),site={x:73,y:42,kind:'cache'};
-    e.loot.push(site);
+    e.loot.forEach(l=>l.seen=true);e.loot.push(site);
     discoverShore();assert(!site.seen);
     m.role='scout';m.hp=0;discoverShore();assert(!site.seen);
     m.hp=m.max;discoverShore();assert(site.seen&&!site.done);
+    discoverShore();assert.equal(m.xp,1);
     m.hp=0;discoverShore();assert(site.seen&&!site.done);
+    roundTrip();assert.equal(S.party[2].xp,1);
   }
   {
     start(941768);
@@ -1138,9 +1146,10 @@ function tests() {
     assert.deepEqual(selected,[0]);
     moveSelection(west);assert(!lead().treatment&&lead().route.length&&lead().dressing);
     action('treat-1');pause();shoreTick(2.9);assert.equal(S.party[1].hp,0);
+    assert.equal(lead().xp,0);
     assert.match($('#orders').innerHTML,/treating Kit/);
     shoreTick(.11);assert.equal(S.party[1].hp,1);assert(!lead().dressing&&!lead().treatment);
-    assert(lead().holdFire);roundTrip();
+    assert(lead().holdFire);roundTrip();assert.equal(lead().xp,2);
     S.party[1].hp=0;selectUnit(0);action('treat-1');assert(!lead().treatment);
     pause();shoreTick(4);assert(!S.party[1].hp);
     findLoot({kind:'spring'});assert(S.party[1].hp===3&&!lead().dressing);
@@ -1189,6 +1198,100 @@ function tests() {
     shoreTick(4);assert(!S.party[1].hp);
   }
   console.log('Verified medic routing, interruptions, timed stabilization, saved progress, limits and incapacity.');
+
+  // Damage twice with one gun, reload the page, then let a second shooter
+  // finish the fight. The third sailor only watches.
+  {
+    const foe=drill(west,east,true),m=lead();
+    Object.assign(foe,{hp:3,max:3,gun:true});
+    Object.assign(m,{gun:true,cool:0});
+    S.party.push({...m,name:'Bo',y:5,holdFire:true},{...m,name:'Pip',y:-5,holdFire:true});
+    shoreTick(.01);shoreTick(1.56);
+    assert.equal(foe.hp,1);
+    assert.deepEqual(S.party.map(p=>p.xp),[0,0,0]);
+    roundTrip();selectUnit(1);setHoldFire(false);pause();shoreTick(.01);
+    assert.equal(currentLand().foes[0].hp,0);
+    assert.deepEqual(S.party.map(p=>p.xp),[1,1,0]);
+    victory(currentLand(),0);shoreTick(2);roundTrip();
+    assert.deepEqual(S.party.map(p=>p.xp),[1,1,0]);
+  }
+  // An old shore save with specialists, an injury and an unspent dressing.
+  // Search a site, defer a choice, and try replaying both after reboarding.
+  {
+    start(374994);assert(runSea(isles[0]));recruit('scout');recruit('medic');
+    assert(runSea(isles[1]));land();
+    S.party[5].hp=1;
+    for(const m of S.party){delete m.xp;delete m.skill}
+    save();restore();assert(paused&&active);
+    assert(S.party.every(m=>m.xp===0&&m.skill===null));
+    assert.equal(S.party[5].hp,1);assert(S.party[6].dressing);
+    const e=currentLand(),bo=S.party[2],camp=e.loot.find(l=>l.kind==='camp');
+    selectUnit(2);order(camp);pause();
+    for(let n=0;n<200&&!modal;n++)shoreTick(1/30);
+    assert.equal(modal,'encounter');closeModal();
+    assert(S.party.every(m=>!m.xp));
+    order(camp);chooseEvent('coins');chooseEvent('coins');
+    assert.equal(bo.xp,1);
+    const cache=e.loot.find(l=>l.kind==='cache');
+    Object.assign(bo,copyPos(cache));findLoot(cache);findLoot(cache);
+    assert.equal(bo.xp,2);
+    action('crew');action('promote-2-tough');closeModal();
+    assert(!bo.skill&&bo.max===3);
+    embark();roundTrip();land();embark();land();
+    findLoot(currentLand().loot.find(l=>l.kind==='cache'));
+    assert.deepEqual(S.party.map(m=>m.xp),[0,0,2,0,0,0,0]);
+
+    // A pending promotion survives the journey and a reload at the tavern.
+    const scout=S.party[5];
+    earnXP(scout,3);earnXP(scout,1);
+    assert.equal(S.log.filter(l=>l.s.includes('Mar is ready for promotion')).length,1);
+    assert.match($('#resources').innerHTML,/Promote Mar/);
+    embark();assert(runSea(isles[0]));enterTown();roundTrip();updateHUD();
+    const tavern=town.plan.buildings.find(b=>b.label==='Tavern');
+    walkTo({point:tavern.door,label:tavern.label});
+    assert.deepEqual(promotionChoices(S.party[5]),['tough','pathfinder']);
+    action('promote-5-surgeon');assert(!S.party[5].skill);
+    action('promote-5-tough');action('promote-5-tough');action('promote-5-pathfinder');
+    assert.match(crewHTML(),/4 XP .*Tough/);assert.doesNotMatch($('#resources').innerHTML,/Promote/);
+    closeModal();roundTrip();updateHUD();walkTo({point:town.plan.quay,exit:'quay'});
+    land();roundTrip();
+    const veteran=S.party[5];
+    assert.deepEqual([veteran.name,veteran.role,veteran.hp,veteran.max,veteran.xp,veteran.skill],
+      ['Mar','scout',1,4,4,'tough']);
+    assert.equal(S.party[2].xp,2);assert(S.party[6].dressing);
+    healCrew(true);assert.equal(veteran.hp,4);
+  }
+  // Exercise each timed or terrain-dependent benefit using the real orders.
+  {
+    const f=drill(west,east,true),m=lead();
+    Object.assign(m,{gun:true,cool:CREW_RELOAD/2});f.gun=true;
+    earnXP(m,3);action('crew');action('promote-0-marksman');closeModal();
+    assert.equal(gunProgress(m,false),.5);
+    shoreTick(.62);assert.equal(f.hp,2);
+    shoreTick(.01);assert.equal(f.hp,1);assert.equal(m.cool,1.25);
+    assert.equal(reloadTime(f,true),2.45);
+    start(374994);scoutAt(-166,94);const walker=S.party[1];
+    Object.assign(walker,lanes[2]);earnXP(walker,3);
+    action('crew');action('promote-1-pathfinder');closeModal();
+    assert.equal(shorePace(walker),.9);assert.equal(shorePace(lead()),.7);
+    assert.equal(shorePace({...walker,...lanes[0]}),1.25);
+    assert.equal(shorePace({...walker,...lanes[1]}),1);
+    assert(currentLand().foes.every(f=>!f.skill));
+  }
+  {
+    start(52690);drill(west,east,false);currentLand().foes=[];
+    const m=lead();
+    Object.assign(m,{role:'medic',dressing:true});
+    S.party.push({...hired(2),x:-103,y:0,hp:0,holdFire:false,cool:0});
+    incapacitate(S.party[1]);
+    action('treat-1');shoreTick(1.5);
+    earnXP(m,3);action('crew');action('promote-0-surgeon');closeModal();
+    assert.equal(m.treatment.elapsed,1);
+    roundTrip();pause();shoreTick(.99);assert(!S.party[1].hp);
+    shoreTick(.02);shoreTick(3);assert.equal(S.party[1].hp,1);
+    assert.equal(lead().xp,5);assert(!lead().dressing);
+  }
+  console.log('Verified combat assists, exploration, promotion choices, all four skills and persistent veterans.');
 
   // A walkable destination isolated by a completely blocked strip. The
   // generic sea solver returns its best effort, which shore orders must reject.
