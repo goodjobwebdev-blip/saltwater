@@ -243,17 +243,40 @@ function shoreView(){
   const tally=mapLabel();if($('#tally').textContent!==tally)$('#tally').textContent=tally;
 
 }
+function seaIslandArt(i){
+  // The ship may already have seen this sprite before the first landing.
+  const saved=S.land[i.id]?.river;
+  const attempt=saved&&riverDiscovery(i)==='confirmed'?saved:null;
+  if(!i.img||i.imgRiver!==attempt){
+    i.img=islandArt(i,attempt);
+    i.imgRiver=attempt;
+  }
+  return i.img;
+}
 function draw(){
   measure();backdrop();tags.length=0;
   if(active){drawForest();shoreView();return}
   let visible=[];
   for(const i of isles){
     if(Math.abs(i.x-cam.x)>width/(2*scale)+i.w||Math.abs(i.y-cam.y)>height/(2*scale)+i.h+32)continue;
-    visible.push(i);i.img??=islandArt(i);
-    stamp(i.img,i.x-i.w,i.y-i.h);
+    visible.push(i);
+    stamp(seaIslandArt(i),i.x-i.w,i.y-i.h);
   }
   flock();
   visible.forEach(seaTag);vessel();
+}
+function riverMark(c,x,y,state){
+  const confirmed=state==='confirmed';
+  c.save();
+  c.lineCap='round';
+  c.beginPath();
+  for(const v of confirmed?[y-5,y+5]:[y]){
+    c.moveTo(x-12,v);
+    c.bezierCurveTo(x-4,v-10,x+4,v+10,x+12,v);
+  }
+  c.strokeStyle='#122d42';c.lineWidth=9;c.stroke();
+  c.strokeStyle=confirmed?'#4ae4ff':'#8cb9d1';c.lineWidth=5;c.stroke();
+  c.restore();
 }
 function drawChart(){
   const chart=$('#chart'),c=chart.getContext('2d'),x=p=>(p.x+W)/2,y=p=>(p.y+H)/2;
@@ -267,6 +290,8 @@ function drawChart(){
     c.closePath();c.fillStyle=known?'#72ae56':'#25586a';c.fill();
     c.strokeStyle=known?'#ffe090':'#6aa8aa';c.lineWidth=3;c.stroke();
     if(known&&i.town)c.drawImage(artIcons.anchor,x(i)-12,y(i)-12,24,24);
+    const river=riverDiscovery(i);
+    if(river)riverMark(c,x(i),y(i),river);
     if(!known){c.textAlign='center';c.font='23px Salt,monospace';c.fillStyle='#b9e2dd';c.fillText('?',x(i),y(i)+7)}
     if(selectedPort===i.id||job){
       c.strokeStyle=job?'#ffcf53':'#fff';c.lineWidth=4;c.beginPath();c.arc(x(i),y(i),i.rx*.52+5,0,TAU);c.stroke();
@@ -274,7 +299,15 @@ function drawChart(){
   }
   c.beginPath();c.arc(x(S.ship),y(S.ship),9,0,TAU);c.fillStyle='#fff';c.fill();c.strokeStyle='#ef5646';c.lineWidth=5;c.stroke();
   const i=isles[selectedPort];
-  markup($('#chartInfo'),i?row(S.seen.includes(i.id)?i.name:'Uncharted coast',S.visited.includes(i.id)?'Visited':S.job?.id===i.id?'Delivery destination':'Unvisited',active?'Board ship first':button('plot','Set course','gold')):'<p class="small">The white dot marks your ship. '+S.seen.length+' of '+isles.length+' islands charted.</p>');
+  let info='<p class="small">The white dot marks your ship. '+S.seen.length+' of '+isles.length+' islands charted.<br>One blue wave means a possible river. Two waves confirm it.</p>';
+  if(i){
+    const river=riverDiscovery(i);
+    let status=S.visited.includes(i.id)?'Visited':S.job?.id===i.id?'Delivery destination':'Unvisited';
+    if(river==='possible')status+=' • Possible river. Go ashore to find out.';
+    if(river==='confirmed')status+=' • Confirmed river. Look for its mouths along the coast.';
+    info=row(S.seen.includes(i.id)?i.name:'Uncharted coast',status,active?'Board ship first':button('plot','Set course','gold'));
+  }
+  markup($('#chartInfo'),info);
   chart.onclick=e=>{
     const rect=chart.getBoundingClientRect();
     let p={x:(e.clientX-rect.x)/rect.width*W*2-W,y:(e.clientY-rect.y)/rect.height*H*2-H};

@@ -248,7 +248,29 @@ function windmill(c,x,y){
   }
   box(c,'#984b33',x-1,y-15,3,3);
 }
-function islandArt(i){
+// Find the actual centerline crossings on shore, then sample the channel
+// at sea-pixel centers in a short strip across the beach and surf.
+function riverMouths(c,i,attempt){
+  const shore=shoreIsland(i),{point,row,limit}=riverChannel(shore,attempt);
+  let inland=false;
+  for(let t=-limit;t<=limit;t++){
+    const bed=row(t),mid=point((bed.lo+bed.hi)/2,t);
+    const land=shore.z(mid.x,mid.y)>=0;
+    if(land===inland)continue;
+    inland=land;
+    const mouth=Math.round(t/SHORE);
+    for(let v=mouth-9;v<=mouth+9;v++){
+      const {lo,hi}=row(v*SHORE);
+      for(let u=Math.ceil(lo/SHORE);u<=hi/SHORE;u++){
+        const {x,y}=point(u,v),d=i.z(x,y);
+        if(d< -2.5||d>7)continue;
+        const edge=Math.min(u*SHORE-lo,hi-u*SHORE);
+        box(c,d< -1?'#67ddeb':edge<SHORE?'#33c7cb':d<1?'#159fcb':'#137bb7',x,y);
+      }
+    }
+  }
+}
+function islandArt(i,attempt){
   const {w,h,seed,z,rx,ry}=i,p=paper(w*2+1,h*2+1),c=p.getContext('2d'),n=random(seed);
   const temple=i.id===2||(!i.town&&i.id>3&&i.palm===1),mill=i.id===3||(i.town&&i.id>3&&i.palm===2);
   const forest=[
@@ -342,6 +364,7 @@ function islandArt(i){
     place(16,()=>{box(c,pal.D,0,-13,1,17);box(c,pal.r,1,-13,7,4);box(c,pal.Y,1,-12,2,2)});
   }
   objects.sort((a,b)=>a.y-b.y).forEach(o=>o.draw());
+  if(attempt)riverMouths(c,i,attempt);
   return p;
 }
 function waterTile(seed){
