@@ -5,7 +5,15 @@ const {join} = require('node:path');
 // Load the same two classic scripts as the page, without canvas or storage.
 const source = ['../../dist/world.js', '../../dist/town.js'].map(file =>
   readFileSync(join(__dirname, file), 'utf8')).join('\n');
-const {world, makeTown, townRoute} = new Function(source + '\nreturn {world, makeTown, townRoute}')();
+const {world, makeTown, townRoute, walkTown} = new Function(source + '\nreturn {world, makeTown, townRoute, walkTown}')();
+
+// A 100 ms frame must cover the same distance around a corner as six
+// 60 Hz frames. A longer stall must not teleport the captain to the door.
+for (const frames of [[.1], Array(6).fill(1/60), [2]]) {
+  const captain = {x:0, y:0, route:[{x:2, y:0}, {x:2, y:10}]};
+  for (const elapsed of frames) walkTown(captain, elapsed);
+  assert.deepEqual(captain, {x:2, y:4, route:[{x:2, y:10}]});
+}
 
 const worlds = [941768, 374994, 52690, 1, 21, 100, 314159, 999999];
 let ports = 0, visits = 0;

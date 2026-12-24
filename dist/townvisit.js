@@ -51,7 +51,7 @@ function townOrder(place) {
 function townTick(dt) {
   const {captain, destination, map} = town;
   if (!destination) return;
-  walk(captain, 60 * dt);
+  walkTown(captain, dt);
   if (captain.route.length) return map.drawCourse(captain, destination);
 
   if (destination.exit === 'quay') {

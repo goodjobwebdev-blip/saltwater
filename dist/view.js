@@ -377,10 +377,14 @@ ocean.addEventListener('pointerup',e=>{
 });
 ocean.addEventListener('wheel',e=>{e.preventDefault();zoomBy(e.deltaY<0?1.12:1/1.12)},{passive:false});
 function frame(ts){
-  let dt=last?Math.min(.045,(ts-last)/1000):0;last=ts;
+  const elapsed=last?(ts-last)/1000:0;last=ts;
   if(!modal&&!paused&&!document.hidden){
-    t+=dt;
-    if(town)townTick(dt);else if(active)shoreTick(dt);else sailTick(dt);
+    if(town)townTick(elapsed);
+    else{
+      const dt=Math.min(.045,elapsed);
+      t+=dt;
+      if(active)shoreTick(dt);else sailTick(dt);
+    }
   }
   if(notice&&ts>until){notice='';updateHUD()}
   if(!town)draw();

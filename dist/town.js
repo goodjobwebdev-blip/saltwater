@@ -94,3 +94,14 @@ function townRoute(town, from, to) {
   }
   return route.length ? route : [end.point];
 }
+
+// A slow frame can span a junction. Spend the remaining distance on the
+// next street, limiting catch-up after a stall to six town units.
+function walkTown(captain, elapsed) {
+  let remaining = 60 * clamp(elapsed, 0, .1);
+  while (remaining > 0 && captain.route.length) {
+    const length = dist(captain, captain.route[0]);
+    walk(captain, remaining);
+    remaining -= length;
+  }
+}

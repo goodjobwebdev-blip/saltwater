@@ -95,10 +95,10 @@ function openMenu(label) {
 }
 
 function frame(now) {
-  const elapsed = clamp((now - previous) / 1000, 0, .05);
+  const elapsed = (now - previous) / 1000;
   previous = now;
   if (!paused && destination && !$('#panel').open) {
-    walk(captain, 60 * elapsed);
+    walkTown(captain, elapsed);
     if (captain.route.length) drawCourse();
     else {
       const {exit, label} = destination;
