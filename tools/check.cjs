@@ -10,9 +10,10 @@ function querySelector(key) {
   return controls.get(key);
 }
 const documentStub = {body: querySelector('body'), querySelector, addEventListener(type,fn) { this[type]=fn }};
-const game = ['world','game','jungle','rivers','combat','specialists','rescue','jungledraw'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
+const game = ['world','game','jungle','rivers','combat','specialists','rescue','jungledraw','town','townmap','townvisit'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 const suite = `
 function resetCamera() {}
+function layoutTown() { town.map={drawCourse(){}} }
 const scale=4,width=800,height=600,ctx={
   save(){},restore(){},translate(){},scale(){},clip(){},setLineDash(){},
   beginPath(){},moveTo(){},lineTo(){},rect(){},arc(){},stroke(){}
@@ -110,6 +111,29 @@ function tests() {
     assert(seaFree(S.ship.x,S.ship.y));
     return true;
   }
+  function walkTo(place){
+    townOrder(place);
+    for(let k=0;k<300&&town?.destination;k++)townTick(1/30);
+    assert(!town?.destination,'unfinished walk');
+  }
+  function tour(i){
+    const before=JSON.stringify(S);
+    action('town');
+    if(!i.town){assert(!town);return}
+    assert.equal(town.plan.seed,i.seed);
+    assert.deepEqual(S.town,town.plan.quay);
+    for(const {door,label} of town.plan.buildings){
+      walkTo({point:door,label});
+      assert.equal(modal,'port');
+      assert.equal(town.door,label);
+      assert.deepEqual(S.town,door);
+      closeModal();
+      assert.deepEqual(copyPos(town.captain),door);
+    }
+    walkTo({point:town.plan.quay,exit:'quay'});
+    assert(!town);
+    assert.equal(JSON.stringify(S),before,'walking changed the voyage');
+  }
   start(374994);const geo=isles.map(i=>[i.x,i.y,i.name,i.bottom]);start(374994);assert.deepEqual(geo,isles.map(i=>[i.x,i.y,i.name,i.bottom]));
   runSea(isles[0]);action('port');trade('buy',0);assert.equal(cargo(),1);trade('work');assert.equal(S.day,2);trade('accept');assert(S.job);let expected=S.gold+S.job.reward;
   let end=isles[S.job.id];closeModal();runSea(end);action('port');trade('complete');assert.equal(S.gold,expected);trade('sell',0);assert.equal(cargo(),0);
@@ -142,6 +166,7 @@ function tests() {
     for(let i of all){
       islands++;if(i.town)colonies++;
       if(!runSea(i))continue;
+      tour(i);
       land();const e=S.land[i.id],spawn=S.start;
       try{survey(e,spawn)}catch(error){
         geographyFailures++;console.error('Geography',S.seed,i.name,error.message);
@@ -178,6 +203,23 @@ function tests() {
     S={};isles=[];active=null;paused=false;
     restore();assert(snapshot===JSON.stringify(S));assert.strictEqual(paused,S.ashore);
   }
+  // An old moored save, a wounded crew and a paid rest at the tavern.
+  start(941768);assert(runSea(isles[0]));
+  S.party[1].hp=0;
+  roundTrip();
+  assert(!town);
+  enterTown();
+  const inn=town.plan.buildings.find(b=>b.label==='Tavern');
+  walkTo({point:inn.door,label:inn.label});
+  action('rest');
+  assert.equal(S.party[1].hp,S.party[1].max);
+  assert.equal(S.day,2);assert.equal(S.gold,110);
+  closeModal();roundTrip();
+  assert(!town.destination&&!town.door);
+  assert.deepEqual(S.town,inn.door);
+  assert.equal(S.day,2);assert.equal(S.gold,110);
+  console.log('Verified town visits, boarding, paid rest and idle reloads.');
+
   start(374994);
   const briar=isles[1];
   assert.equal(briar.name,'Briar Cay');assert(runSea(briar));land();

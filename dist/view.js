@@ -27,10 +27,19 @@ function resetWorld(){
     decor.push({x,y,c,small});
   }
 }
+function layoutTown() {
+  town.map ??= townMap(town.plan, townOrder, {quay:'Board ship'});
+  const top = Math.max($('#hud').getBoundingClientRect().bottom, $('#resources').getBoundingClientRect().bottom);
+  const bottom = innerHeight - $('#action').getBoundingClientRect().top;
+  town.map.layout(top + 6, bottom + 6);
+  town.map.drawCourse(town.captain, town.destination);
+}
+
 function resize(){
   width=window.innerWidth;height=window.innerHeight;dpr=Math.min(2,devicePixelRatio||1);
   ocean.width=Math.round(width*dpr);ocean.height=Math.round(height*dpr);
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.imageSmoothingEnabled=false;
+  if(town?.map)layoutTown();
 }
 function resetCamera(resetZoom=true){
   follow=true;
@@ -330,7 +339,7 @@ function drawChart(){
     let status=S.visited.includes(i.id)?'Visited':S.job?.id===i.id?'Delivery destination':'Unvisited';
     if(river==='possible')status+=' • Possible river. Go ashore to find out.';
     if(river==='confirmed')status+=' • Confirmed river. Look for its mouths along the coast.';
-    info=row(S.seen.includes(i.id)?i.name:'Uncharted coast',status,active?'Board ship first':button('plot','Set course','gold'));
+    info=row(S.seen.includes(i.id)?i.name:'Uncharted coast',status,active||town?'Board ship first':button('plot','Set course','gold'));
   }
   markup($('#chartInfo'),info);
   chart.onclick=e=>{
@@ -384,18 +393,24 @@ ocean.addEventListener('pointerup',e=>{
 });
 ocean.addEventListener('wheel',e=>{e.preventDefault();zoomBy(e.deltaY<0?1.12:1/1.12)},{passive:false});
 function frame(ts){
-  let dt=last?Math.min(.045,(ts-last)/1000):0;last=ts;
+  const elapsed=last?(ts-last)/1000:0;last=ts;
   if(!modal&&!paused&&!document.hidden){
-    t+=dt;
-    if(active)shoreTick(dt);else sailTick(dt);
+    if(town)townTick(elapsed);
+    else{
+      const dt=Math.min(.045,elapsed);
+      t+=dt;
+      if(active)shoreTick(dt);else sailTick(dt);
+    }
   }
   if(notice&&ts>until){notice='';updateHUD()}
-  draw();requestAnimationFrame(frame);
+  if(!town)draw();
+  requestAnimationFrame(frame);
 }
 restore();resetWorld();resetCamera();
 $('#portrait').append(portrait());$('#compass').append(compass());
 for(const g of ['map','log','anchor','palm'])artIcons[g]=icon(g);
 $('[data-do=chart]').append(artIcons.map);$('[data-do=log]').append(artIcons.log);
 resize();window.addEventListener('resize',resize);updateHUD();save();
-setInterval(()=>{if(!modal&&!paused&&(active||S.ship.route.length))save()},2000);
+document.fonts?.ready.then(()=>{if(town)layoutTown()});
+setInterval(()=>{if(!modal&&!paused&&(active||town?.destination||S.ship.route.length))save()},2000);
 requestAnimationFrame(frame);

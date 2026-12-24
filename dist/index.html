@@ -8,6 +8,7 @@
   <link rel="icon" href="data:,">
   <link rel="preload" href="saltwind.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="town.css">
   <script defer src="world.js"></script>
   <script defer src="art.js"></script>
   <script defer src="game.js"></script>
@@ -17,11 +18,21 @@
   <script defer src="specialists.js"></script>
   <script defer src="rescue.js"></script>
   <script defer src="jungledraw.js"></script>
+  <script defer src="town.js"></script>
+  <script defer src="towndraw.js"></script>
+  <script defer src="townmap.js"></script>
+  <script defer src="townvisit.js"></script>
   <script defer src="view.js"></script>
 </head>
 <body>
   <main id="deck">
     <canvas id="ocean" tabindex="0" aria-label="Archipelago. Click the sea to sail, an island to visit, or drag to look around."></canvas>
+    <section id="town-map" aria-label="Town">
+      <canvas id="town" aria-label="Tap a tan road to walk"></canvas>
+      <svg id="course" aria-hidden="true"><polyline/><circle r="6"/></svg>
+      <div id="signs"></div>
+      <div id="gold" aria-label="Captain" role="img"></div>
+    </section>
     <div id="hud">
       <button id="captain" class="plank" data-do="crew" aria-label="Captain and crew">
         <span id="portrait"></span><span class="shipname"><span id="name">Saltwind</span><span id="health"></span></span>

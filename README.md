@@ -20,7 +20,24 @@ Open [Saltwind on localhost](http://127.0.0.1:8000/). Use the same address and b
 - On shore, issue individual or group orders in real time or while paused. A gold dot represents the captain, blue dots are sailors and red dots are enemies. Click a marked site to search. Tap a red dot to pursue, or use **Hold Fire** first to prepare an ambush.
 - Discoveries, treasure, health, cargo, coins and the current job persist in the active browser. One local save slot holds a single voyage. A new voyage replaces that save. Reusing the number restores the initial world layout.
 
-This prototype abstracts port life into menus. Rival captains lead shore encounters. There are no naval battles or independent ship economies yet. Small palm sandbars offer a single search from the ship.
+Rival captains lead shore encounters. There are no naval battles or independent ship economies yet. Small palm sandbars offer a single search from the ship.
+
+## Walk into town
+
+Moor at an anchor and choose **Enter town**. Your gold captain starts on the quay. Tap a road to walk, or tap a roof or sign to walk to its door. The menu opens when you arrive. Close it to stay at the door. **Space** pauses walking and lets you change your destination. **Hold** or **H** cancels the visit. Reloading leaves you standing at your last position with no order or menu open.
+
+- At the **Tavern**, hire sailors, scouts or medics from the Crew panel. Rest to heal everyone and refill dressings.
+- At the **Shop**, trade cargo or choose **Equipment** to buy pistols.
+- At the **Port master**, take or deliver a parcel or work on the docks. The **Shipyard** and **Church** offer local information.
+
+Tap **Board ship** or the wooden pier to walk back and board. Entering and boarding cost no time. A night at the inn or a shift on the docks still takes one day. **Visit port** and **Deliver parcel** give you the same prices, crew and jobs directly from the ship. Use **Go ashore** from the ship for a jungle expedition. The inland gate is closed.
+
+### Try a delivery in world 941768
+
+1. In a fresh browser profile, open **Captain's log → New voyage**, enter **941768** and sail northwest to **Roseport**. Choose **Go ashore** and board immediately. This brings you to day 2.
+2. Enter town, tap the tavern, pause halfway, tap the shop and resume. Buy one timber and reload. Check the cargo and gold at the shop door. Try hiring a sailor at the tavern.
+3. At the port master, work one shift. The day 3 courier job goes to **Brinebay**. Accept it, close the panel and tap **Board ship**.
+4. Use the sea chart to set a course for Brinebay. Enter town, follow the crooked street to the port master and deliver. Reload to check your reward, then board. The ship should offer **Visit port** again.
 
 ## Jungle expeditions
 
@@ -50,7 +67,7 @@ Revisiting an island keeps decisions, cleared sites, explored ground and defeate
 
 ### Specialists
 
-Choose **Visit port → Crew**. The captain and crew share eight berths. Each recruit starts with 3 HP and a cutlass. You can buy them a pistol, give individual orders and include them in an ambush.
+Choose **Visit port → Crew** or walk to the **Tavern**. The captain and crew share eight berths. Each recruit starts with 3 HP and a cutlass. You can buy them a pistol, give individual orders and include them in an ambush.
 
 | Hire | Gold | What to look for |
 | --- | ---: | --- |
@@ -156,11 +173,11 @@ The static game is in `dist`. It uses ordinary JavaScript, an HTML canvas and on
 | Shift + selection | Add or remove a crew member |
 | + on the crew bar | Toggle group selection on touchscreens |
 | A | Select all healthy crew |
-| H | Hold the selected sailors in place |
+| H | Hold the selected sailors in place or stop walking in town |
 | F | Hold fire, or open fire if everyone selected is holding fire |
 | Plus / minus | Zoom |
 | Esc | Close a panel or pause |
 
-Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, scouting and alerts, travel to every site and back, bridge and ford routes, pursuit, port jobs, encounter outcomes, tactical orders, physical cover, firing angles, reload timing, coordinated ambushes, enemy retreats and save migration. The tests use small stubs for display and storage and run independently of the browser.
+Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, scouting and alerts, travel to every site and back, bridge and ford routes, pursuit, town visits, port jobs, encounter outcomes, tactical orders, physical cover, firing angles, reload timing, coordinated ambushes, enemy retreats and save migration. The tests use small stubs for display and storage and run independently of the browser.
 
 The same suite checks all three rescue approaches at Turtle Atoll, a mid-ford reload, a bridge detour, covering fire, defeat, abandonment and repeat visits. It also checks recruitment, scout vision, treatment across a river, interruptions, incapacitation and older rosters. Run `node tools/check-river-chart.cjs` for chart hints and river mouths. The [browser tests](docs/browser-testing.md) include a ransom, extraction and specialist playthrough on desktop and touch screens.

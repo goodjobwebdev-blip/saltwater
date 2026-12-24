@@ -1,4 +1,4 @@
-// Separate loopback server. Only expose the preview and the four game assets it uses.
+// Separate loopback server. Only expose the preview and the game assets it uses.
 const {createServer} = require('node:http');
 const {readFile} = require('node:fs/promises');
 const {join} = require('node:path');
@@ -7,7 +7,7 @@ const types = {html:'text/html', js:'text/javascript', css:'text/css', woff:'fon
 const server = createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   const path = url === '/' ? '/index.html' : url;
-  if (!/^\/(index\.html|town\.css|(preview|draw|town)\.js|dist\/(world\.js|art\.js|style\.css|saltwind\.woff))$/.test(path)) {
+  if (!/^\/(index\.html|town\.css|preview\.js|dist\/((world|art|town|towndraw|townmap)\.js|(style|town)\.css|saltwind\.woff))$/.test(path)) {
     return res.writeHead(404).end();
   }
   try {
