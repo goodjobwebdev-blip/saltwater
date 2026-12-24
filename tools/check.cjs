@@ -72,6 +72,11 @@ function tests() {
       if(o.kind==='wall')walls++;else rocks++;
     }
     const sites=[...e.loot,...e.cover];
+    assert.equal(!!active.gate,active.town);
+    if(active.gate){
+      assert.equal(active.terrain(active.gate.x,active.gate.y),TRAIL);
+      sites.push(active.gate);
+    }
     if(r){
       rivers++;
       assert(Number.isInteger(e.river));
@@ -219,6 +224,108 @@ function tests() {
   assert.deepEqual(S.town,inn.door);
   assert.equal(S.day,2);assert.equal(S.gold,110);
   console.log('Verified town visits, boarding, paid rest and idle reloads.');
+
+  function testTownGates(){
+    // Independent first landings. Never reuse the previous beach or terrain.
+    start(941768);
+    for(const port of isles.filter(i=>i.town)){
+      let gate;
+      for(let k=0;k<4;k++){
+        const a=k*TAU/4;
+        S.moor=port.id;
+        S.ship.x=port.x+2*port.rx*Math.cos(a);
+        S.ship.y=port.y+2*port.ry*Math.sin(a);
+        delete S.land[port.id];
+        land();
+        gate??=active.gate;
+        assert.deepEqual(active.gate,gate,port.name+' gate moved with landing');
+        assert.deepEqual(inlandGate(active,currentLand().loot),gate,port.name+' gate moved on reload');
+        trace(S.start,gate);trace(gate,S.start);
+        assert.equal(active.terrain(gate.x,gate.y),TRAIL);
+        embark();
+      }
+    }
+    console.log('Verified gate and return routes from four beaches at every port in 941768.');
+
+    // A voyage from before the gate may have a discovery at its anchor.
+    // The entrance must yield to the saved site, even when it is cleared.
+    land();
+    const oldSite=currentLand().loot[0];
+    Object.assign(oldSite,active.gate,{seen:true,done:true});
+    const legacySites=JSON.stringify(currentLand().loot);
+    roundTrip();
+    assert(dist(active.gate,oldSite)>=GATE_CLEARANCE);
+    assert.equal(JSON.stringify(currentLand().loot),legacySites);
+    trace(S.start,active.gate);
+    const alternate=active.gate;
+    roundTrip();
+    assert.deepEqual(active.gate,alternate);
+    embark();
+
+    function leaveByGate(){
+      walkTo({point:town.plan.gate,exit:'gate'});
+      assert.equal(modal,'gate');
+      action('leave');action('leave');
+      assert(active&&!town&&S.ashore);
+      assert(alive().every(m=>dist(m,active.gate)<15&&shoreWalkable(active,m.x,m.y)));
+    }
+    start(941768);assert(runSea(isles[0]));
+    enterTown();
+    const plan=town.plan;
+    leaveByGate();
+    const shore=active,e=currentLand(),beach=copyPos(S.start),day=S.day;
+    assert.notDeepEqual(beach,active.gate);
+    selectUnit(2);
+    Object.assign(S.party[0],beach);
+    action('gate');assert(!town);
+    Object.assign(S.party[0],active.gate);
+    S.party[1].hp=0;Object.assign(S.party[1],beach);
+    S.party[2].hp=2;Object.assign(S.party[2],beach);
+    action('gate');assert(!town);
+    assert(shoreObjective(e).includes('Waiting for Bo'));
+    action('regroup');
+    assert(S.party[2].route.length&&!S.party[1].route.length);
+    Object.assign(S.party[2],active.gate);
+    // Town islands currently have no guards. Simulate an alerted band out
+    // of sight, then a completed encounter with an old target queued.
+    e.bands.push({alert:true,won:false,home:beach});
+    e.foes.push({...beach,hp:1,group:0,route:[]});
+    paused=true;
+    action('gate');assert(!town&&active===shore);
+    assert(shoreObjective(e).includes('combat'));
+    e.bands[0].won=true;e.foes[0].hp=0;
+    Object.assign(S.party[0],{target:0,prepared:true,holdFire:true,cool:.9});
+    e.loot[0].done=true;e.loot[0].seen=true;
+    S.job=offer(here());S.cargo[1]=2;
+    const job=S.job,progress=JSON.stringify(e);
+    action('gate');action('gate');
+    assert.deepEqual(town.plan,plan);
+    assert.deepEqual(copyPos(town.captain),plan.gate);
+    assert(!active&&!S.ashore&&S.party.every(m=>!m.route.length&&m.target==null&&!m.prepared));
+    leaveByGate();
+    assert.equal(active,shore);assert.equal(currentLand(),e);
+    assert(S.party[0].holdFire&&S.party[0].cool===.9);
+    assert.equal(JSON.stringify(e),progress);
+    action('gate');
+    const tavern=town.plan.buildings.find(b=>b.label==='Tavern');
+    walkTo({point:tavern.door,label:tavern.label});
+    action('hire-medic');closeModal();roundTrip();updateHUD();
+    leaveByGate();
+    assert.equal(S.party[1].hp,0);assert.equal(S.party[2].hp,2);
+    assert.equal(S.party[5].role,'medic');assert(S.party[5].dressing);
+    assert.deepEqual(S.start,beach);assert.equal(S.day,day);
+    assert.deepEqual(S.job,job);assert.equal(S.cargo[1],2);assert.equal(S.gold,60);
+    assert.deepEqual(currentLand().foes,e.foes);assert.deepEqual(currentLand().loot,e.loot);
+    roundTrip();action('gate');
+    walkTo({point:tavern.door,label:tavern.label});
+    action('rest');action('rest');closeModal();roundTrip();updateHUD();
+    assert.equal(S.gold,50);assert.equal(S.day,day+1);
+    walkTo({point:town.plan.quay,exit:'quay'});
+    action('embark');roundTrip();
+    assert(!town&&!active&&S.day===day+2&&S.gold===50);
+    console.log('Verified combat lock, regrouping, injuries, hires, saved progress, rest and one shore day.');
+  }
+  testTownGates();
 
   start(374994);
   const briar=isles[1];

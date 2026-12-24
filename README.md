@@ -30,7 +30,15 @@ Moor at an anchor and choose **Enter town**. Your gold captain starts on the qua
 - At the **Shop**, trade cargo or choose **Equipment** to buy pistols.
 - At the **Port master**, take or deliver a parcel or work on the docks. The **Shipyard** and **Church** offer local information.
 
-Tap **Board ship** or the wooden pier to walk back and board. Entering and boarding cost no time. A night at the inn or a shift on the docks still takes one day. **Visit port** and **Deliver parcel** give you the same prices, crew and jobs directly from the ship. Use **Go ashore** from the ship for a jungle expedition. The inland gate is closed.
+Tap **Board ship** or the wooden pier to walk back and board. A town visit alone costs no time. A night at the inn or a shift on the docks still takes one day. **Visit port** and **Deliver parcel** give you the same prices, crew and jobs directly from the ship.
+
+### Walk between town and jungle
+
+Tap **Jungle gate** at the inland end of town. When the captain arrives, choose **Leave town**. The crew gathers outside the red flags on a wide tan road. You can also choose **Go ashore** from the ship to start on the beach.
+
+Open the island map and tap the anchor or **To gate** to send the selected sailors there. After stopping at a site, give the order again to continue. Bring the gold captain to the gate. If any healthy sailors are missing, **Regroup** calls them by the usual walking routes. Finish any fight, then choose **Enter town**.
+
+Crossing the gate keeps the same beach, discoveries and expedition. Reloading in town cancels the current walk. Reloading in the jungle pauses the crew. **Board ship** from the jungle or the quay ends the expedition and costs one day, however often you crossed the gate.
 
 ### Try a delivery in world 941768
 

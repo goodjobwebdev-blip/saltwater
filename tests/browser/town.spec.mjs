@@ -186,3 +186,103 @@ test('street orders cancel visits and the port masters share a single delivery',
   await expect(button(page, 'Visit port')).toBeVisible();
   await expect(button(page, 'Deliver parcel')).toHaveCount(0);
 });
+
+async function leaveTown(page) {
+  await visit(page, 'Jungle gate');
+  await click(page, 'Leave town');
+  await expect(page.locator('#inset')).toBeVisible();
+  await expect(button(page, 'Enter town')).toBeVisible();
+}
+
+async function boardExpedition(page, before) {
+  await click(page, 'Board ship');
+  await expect(button(page, 'Go ashore')).toBeVisible();
+  await page.reload();
+  await expect(button(page, 'Visit port')).toBeVisible();
+  const after = await saved(page);
+  expect(after).toMatchObject({
+    day: before.day + 1, ship: before.ship, clock: before.clock, moor: before.moor, ashore: false,
+  });
+  expect(after.town).toBeUndefined();
+  return after;
+}
+
+test('Roseport gate suspends one expedition across reloads, a purchase and quay boarding', async ({ page }) => {
+  test.setTimeout(100_000);
+  await newVoyage(page, 941768);
+  await dock(page, 'Roseport');
+  await click(page, 'Visit port');
+  await click(page, 'Jobs');
+  await click(page, 'Accept');
+  await click(page, 'Close');
+  const before = await saved(page);
+  await enter(page, 'Shipyard');
+  await visit(page, 'Jungle gate');
+  await click(page, 'Stay in town');
+  await capture(page, 'roseport-inland-gate');
+  const gate = (await saved(page)).town;
+  expect((await saved(page)).land).toEqual({});
+  await leaveTown(page);
+  const shore = await saved(page);
+  expect(shore).toMatchObject({ day: before.day, job: before.job, ashore: true });
+  expect(shore.land[shore.moor].beach).toEqual(shore.start);
+  expect(shore.party[0]).not.toMatchObject(shore.start);
+  await capture(page, 'roseport-road');
+  await page.reload();
+  await expect(button(page, 'Resume')).toBeVisible();
+  await expect(button(page, 'Enter town')).toBeVisible();
+  expect((await saved(page)).start).toEqual(shore.start);
+  await click(page, 'Enter town');
+  await expect(button(page, 'Shipyard')).toBeVisible();
+  expect((await saved(page)).town).toMatchObject(gate);
+  await reloadIdle(page);
+  await visit(page, 'Shop');
+  const buy = page.getByRole('button', { name: /^Buy Timber for / });
+  const price = Number((await buy.getAttribute('aria-label')).split(' ').at(-1));
+  await activate(buy);
+  await reloadIdle(page);
+  const after = await boardExpedition(page, before);
+  expect(after).toMatchObject({ start: shore.start, gold: before.gold - price, cargo: [1,0,0,0], job: before.job });
+  expect(after.land).toEqual(shore.land);
+});
+
+for (const viaQuay of [true, false]) {
+  const exit = viaQuay ? 'quay' : 'jungle';
+  test('Brinebay beach to gate and back to the ship via the ' + exit, async ({ page }) => {
+    test.setTimeout(150_000);
+    await newVoyage(page, 941768);
+    await dock(page, 'Brinebay');
+    const before = await saved(page);
+    await click(page, 'Go ashore');
+    const landing = await saved(page);
+    if (!viaQuay) await activate(page.getByRole('button', { name: /^Captain Sol •/ }));
+    await activate(page.locator('#inset'));
+    await expect(button(page, 'To gate')).toBeEnabled();
+    await capture(page, 'brinebay-map');
+    await click(page, 'To gate');
+    if (!viaQuay) {
+      await expect(button(page, 'Regroup')).toBeVisible({ timeout: 55_000 });
+      await expect(page.locator('.objective')).toContainText('Kit, Bo, Nell, Pip');
+      await expect(button(page, 'Enter town')).toHaveCount(0);
+      await capture(page, 'brinebay-regroup');
+      await click(page, 'Regroup');
+    }
+    await expect(button(page, 'Enter town')).toBeVisible({ timeout: 55_000 });
+    await click(page, 'Enter town');
+    await expect(button(page, 'Church')).toBeVisible();
+    const inside = await saved(page);
+    expect(inside).toMatchObject({ start: landing.start, day: before.day });
+    if (!viaQuay) {
+      await reloadIdle(page);
+      await leaveTown(page);
+      await capture(page, 'brinebay-road');
+      const outside = await saved(page);
+      expect(outside).toMatchObject({ start: landing.start, day: before.day });
+      expect(outside.land[before.moor].beach).toEqual(landing.land[before.moor].beach);
+      expect(outside.land[before.moor].explored).toEqual(expect.arrayContaining(inside.land[before.moor].explored));
+      expect(outside.land[before.moor].loot).toEqual(inside.land[before.moor].loot);
+    }
+    const after = await boardExpedition(page, before);
+    expect(after.start).toEqual(landing.start);
+  });
+}

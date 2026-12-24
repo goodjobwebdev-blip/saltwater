@@ -25,8 +25,11 @@ function restore(){
       });
       // A pre-river voyage may have anchored without going ashore.
       S.legacyCoasts??=S.visited.filter(id=>!S.land[id]);
-      town=null;
-      if(S.town&&!S.ashore&&here()?.town)prepareTown(S.town);
+      town=null;active=null;
+      if(S.town&&!S.ashore&&here()?.town){
+        if(S.town.expedition&&S.land[S.moor])prepareShore();
+        prepareTown(S.town);
+      }
       else delete S.town;
       if(S.ashore){prepareShore(true);selectAll();paused=true;discoverShore()}
       return;
@@ -35,7 +38,10 @@ function restore(){
   start(int(Math.random,100000,999999));
 }
 function save(){
-  if(town)S.town=copyPos(town.captain);
+  if(town){
+    S.town=copyPos(town.captain);
+    if(town.shore)S.town.expedition=true;
+  }
   try{localStorage.setItem(storageKey,JSON.stringify(S));saveOK=true}catch(e){saveOK=false}
 }
 function log(s){S.log.unshift({day:S.day,s});S.log.length=Math.min(50,S.log.length)}
@@ -198,22 +204,35 @@ function freeSpot(i,point,others,gap){
   return point;
 }
 function land(){
-  if(!here()||town)return;
+  if(!here()||town||active)return;
+  startExpedition();
+  deployParty(S.start);
+  notify(active.name+' • Follow the trails',2.6);
+}
+function startExpedition(){
   prepareShore();
-  S.ashore=true;shoreTip=true;travelTip=false;paused=false;
+  travelTip=false;
   const i=active,e=currentLand();
   let start=copyPos(e.beach);
   const unsafe=()=>i.obstacles.some(o=>onStone(start,o,3))||e.foes.some(u=>u.hp&&dist(u,start)<PATROL_SIGHT.open+10)
+    ||(i.gate&&!landRoute(start,i.gate).length)
     ||(i.river&&(!i.river.dry(start,12)||!landRoute(start,e.beach).length));
   for(let k=0;k<32&&unsafe();k++)start=landPoint(i,i.edge(k*TAU/32,13),13);
   for(const band of e.bands)if(!band.won)band.alert=false;
   for(const f of e.foes){f.route=[];f.pathAge=REPATH_DELAY;delete f.coverTime}
   S.start=start;
+  S.party.forEach((p,j)=>Object.assign(p,{cool:.1+j*.1,shield:false,holdFire:false}));
+}
+function deployParty(origin){
+  S.ashore=true;shoreTip=true;paused=false;
   S.party.forEach((p,j)=>{
-    let f=freeSpot(i,formation(start,j,S.party.length),S.party.slice(0,j),5.6);
-    Object.assign(p,f,{route:[],target:null,cool:.1+j*.1,shield:false,holding:false,holdFire:false,prepared:false});
+    const f=freeSpot(active,formation(origin,j,S.party.length),S.party.slice(0,j),5.6);
+    clearOrders(p);
+    Object.assign(p,f);
+    // A tavern hire can join an expedition already in progress.
+    p.cool??=0;p.shield??=false;p.holdFire??=false;
   });
-  selectAll();discoverShore();resetCamera();save();notify(i.name+' • Follow the trails',2.6);
+  selectAll();discoverShore();resetCamera();save();updateHUD();
 }
 function embark(lost=false){
   if(!active)return;
@@ -296,6 +315,7 @@ function order(p,multi=false){
   const attack=foe&&dist(foe,p)<6&&(!chest||dist(foe,p)<dist(chest,p));
   if(attack)p=foe;
   else if(chest&&dist(chest,p)<8){p=chest;chest.deferred=false}
+  else if(active.gate&&Math.abs(p.x-active.gate.x)<=17&&p.y>=active.gate.y-16&&p.y<=active.gate.y+5)p=active.gate;
   else if(active.z(p.x,p.y)<-4){notify('Choose a spot on the island.');return}
   else if(active.river?.tile(p.x,p.y)===DEEP){notify('Deep water • Find a bridge or ford.',1.8);return}
   moveSelection(p,attack?foe:null);
@@ -345,6 +365,9 @@ function findLoot(l){
     S.gold+=gold;msg=(l.kind==='chest'?'Treasure! ':'Found a purse! ')+'+'+gold+' gold';
   }
   log(active.name+' • '+msg);notify(msg);save();
+}
+function shoreObjective(e){
+  return active.gate?gateHUD():rescueHUD(e);
 }
 function shoreTick(dt){
   if(paused)return;
@@ -434,7 +457,7 @@ function shoreTick(dt){
   // Save explored ground at the same positions a reload will restore.
   discoverShore();
   if(paused)return;
-  if(battleInfo()!==lastBattleInfo||rescueHUD(e)!==lastObjective)updateHUD();
+  if(battleInfo()!==lastBattleInfo||shoreObjective(e)!==lastObjective)updateHUD();
   for(const l of e.loot){
     if(l.done)continue;
     if(e.rescue&&l===e.loot[e.rescue.site]){
@@ -493,9 +516,9 @@ function updateHUD(){
     }).join('');
     const held=selected.filter(j=>S.party[j].holdFire).length;
     lastBattleInfo=battleInfo();
-    lastObjective=rescueHUD(currentLand());
+    lastObjective=shoreObjective(currentLand());
     const care=treatmentHUD(medic);
-    controls=lastObjective+care+(lastBattleInfo||(shoreTip&&!care?'<div class="legend">Speed • Tan trails 125% · Open 100% · Dark jungle 70%</div>':''))+
+    controls=lastObjective+care+(lastBattleInfo||(shoreTip&&!care&&!lastObjective?'<div class="legend">Speed • Tan trails 125% · Open 100% · Dark jungle 70%</div>':''))+
       '<div class="bar plank"><div class="squad">'+button('all','All',selected.length===alive().length?'gold':'soft',false,'Select all crew')+
       button('group','+',grouping?'gold':'soft',false,grouping?'Finish group selection':'Add or remove sailors')+members+'</div>'+
       '<div class="commands">'+button('hold','Hold','soft',false,'Hold position (H)')+
@@ -557,7 +580,8 @@ function journal(){
 function guide(){
   return '<h2>At sea</h2><p>Click water to sail or an island to drop anchor. Click a tiny palm sandbar to search for flotsam. Drag to look around. The compass centers your ship. Use the chart to plot longer routes.</p>'+
     '<h2>Build your fortune</h2><p>Anchor symbols mark ports. Buy local specialties and sell them where demand is high. Jobs pay for deliveries and dock work. A day passes after a long crossing, shore visit or night at the inn.</p>'+
-    '<h2>In town</h2><p>Enter town from a moored ship. Tap a road to walk or a roof to visit. Pause to change orders or use Hold to stop. Tap Board ship to walk back to the quay. Only rest and dock work cost a day.</p>'+
+    '<h2>In town</h2><p>Enter town from a moored ship. Tap a road to walk or a roof to visit. Pause to change orders or use Hold to stop. Choose Jungle gate to leave town or Board ship to return to the quay. A jungle expedition costs one day when you board. Rest and dock work each cost a day.</p>'+
+    '<p>On the island map, use To gate to send your selection along the route to town. Bring the captain to the gate and use Regroup to call the other sailors. Enter when everyone standing is nearby and combat is over.</p>'+
     '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow tan trails to ? encounters and X finds. Tap each bend to stay on the trail or cut across the dark jungle. Trails boost walking speed by 25% and dense jungle slows it by 30% for both sides. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
     '<h2>Specialists</h2><p>Visit port and open Crew. A scout (diamond) spots foes and sites sooner, even in jungle. Weapon range stays the same.</p>'+
     '<p>Select one medic (cross), then tap a fallen sailor or their crew button. The medic walks over and needs '+TREAT_SECONDS+' seconds to restore 1 HP. Moving, attacking, Hold or an alerted foe in striking range interrupts care. Rest at an inn to refill each medic’s single dressing.</p>'+
@@ -595,6 +619,11 @@ function show(mode){
   }
   if(mode==='log'){title="Captain's log";html=journal()}
   if(mode==='guide'){title='How to play';img='map';html=guide()}
+  if(mode==='gate'){
+    title='Jungle gate';img='palm';
+    html='<p>Follow the road into the jungle with your crew. Return through this gate or board from shore. Boarding ends the expedition and costs one day.</p>'+
+      '<div class="line">'+button('close','Stay in town')+button('leave','Leave town','gold')+'</div>';
+  }
   if(mode==='abandon'){
     title='Leave the prisoner?';img='anchor';
     html='<p>Boarding now ends the rescue for good. You’ll receive no reward.</p><div class="vertical">'+
@@ -642,6 +671,10 @@ function action(cmd,shift){
     case 'home':resetCamera();break;
     case 'stop':S.ship.route=[];S.goal=null;S.shoal=null;save();updateHUD();break;
     case 'town':enterTown();break;
+    case 'leave':leaveTown();break;
+    case 'gate':enterFromJungle();break;
+    case 'regroup':regroupAtGate();break;
+    case 'road':if(modal==='chart'&&active?.gate){closeModal();moveSelection(active.gate)}break;
     case 'land':land();break;
     case 'embark':if(active&&currentLand().rescue?.prisoner)show('abandon');else embark();break;
     case 'abandon':if(modal==='abandon'){closeModal();embark()}break;
