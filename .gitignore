@@ -1,0 +1,12 @@
+# Local hosting configuration and environment
+.openai/
+.env
+.env.*
+!.env.example
+
+# Development tools
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
