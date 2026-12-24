@@ -25,6 +25,8 @@ Each scenario runs in Chromium and WebKit. Desktop uses a mouse at 1280 × 800. 
 
 World **374994** covers the sea controls, a timber purchase at Fairwind and a landing at Briar Cay. The crew test queues an order for Bo, reloads while paused and waits for the chart maker after resuming. World **52690** checks the deep-water warning on Driftwood Atoll.
 
+World **941768** includes a [town delivery playtest](../README.md#try-a-delivery-in-world-941768). Run `npm run test:browser -- town.spec.mjs` to check the walk from the quay, changing or cancelling orders, trading, equipment, hiring, dock work, delivery and reloads in Roseport and Brinebay. The tests capture both street plans, a paused route, a purchase and the delivery receipt.
+
 ## Inspect GitHub Actions
 
 Open **Actions → Browser tests** or select **Playwright smoke tests** in a pull request's checks. The workflow runs for pull requests into `main`, pushes to `main` and manual runs. Use **Run workflow** on the Actions page for a manual run once the workflow is on the default branch. The separate Saltwind workflow owns deployment.

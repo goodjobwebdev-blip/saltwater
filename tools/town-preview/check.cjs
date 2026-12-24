@@ -3,7 +3,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 
 // Load the same two classic scripts as the page, without canvas or storage.
-const source = ['../../dist/world.js', 'town.js'].map(file =>
+const source = ['../../dist/world.js', '../../dist/town.js'].map(file =>
   readFileSync(join(__dirname, file), 'utf8')).join('\n');
 const {world, makeTown, townRoute} = new Function(source + '\nreturn {world, makeTown, townRoute}')();
 

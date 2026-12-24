@@ -1,7 +1,7 @@
 "use strict";
 const $=s=>document.querySelector(s), ocean=$('#ocean');
 const storageKey='saltwind-v1',goods=['Timber','Coffee','Spices','Pearls'],bases=[8,13,22,32],capacity=24;
-let S,isles,active=null,selected=[],paused=false,modal='',tab='Market',lastFocus,saveOK=true;
+let S,isles,active=null,town=null,selected=[],paused=false,modal='',tab='Market',lastFocus,saveOK=true;
 let notice='',until=0,travelTip=true,shoreTip=true,fx=[],portMsg='',selectedPort=null;
 let lastBattleInfo='',lastObjective='',grouping=false;
 const labels=['Sol','Kit','Bo','Nell','Pip','Mar','Juno','Rey','Finn','Lux','Uma','Tess','Ada'];
@@ -12,7 +12,7 @@ const alive=()=>S.party.filter(p=>p.hp>0);
 function start(seed){
   S={seed,ship:{x:0,y:0,route:[],dir:1},day:1,clock:0,gold:120,party:[hired(0,true),hired(1),hired(2,true),hired(3),hired(4)],cargo:[0,0,0,0],
     moor:null,goal:null,shoal:null,scouted:[],seen:[0,1,2,3],visited:[],legacyCoasts:[],land:{},job:null,log:[],chores:{},treasure:0,wins:0,ashore:false};
-  isles=world(seed);active=null;paused=false;selected=[];fx=[];travelTip=true;shoreTip=true;notice='';
+  isles=world(seed);active=null;town=null;paused=false;selected=[];fx=[];travelTip=true;shoreTip=true;notice='';
   log('Set sail on the Saltwind with 120 gold and four sailors.');
 }
 function restore(){
@@ -21,13 +21,19 @@ function restore(){
     if(raw){S=JSON.parse(raw);isles=world(S.seed);travelTip=!S.visited.length;
       // A pre-river voyage may have anchored without going ashore.
       S.legacyCoasts??=S.visited.filter(id=>!S.land[id]);
+      town=null;
+      if(S.town&&!S.ashore&&here()?.town)prepareTown(S.town);
+      else delete S.town;
       if(S.ashore){prepareShore(true);selectAll();paused=true;discoverShore()}
       return;
     }
   }catch(e){saveOK=false}
   start(int(Math.random,100000,999999));
 }
-function save(){try{localStorage.setItem(storageKey,JSON.stringify(S));saveOK=true}catch(e){saveOK=false}}
+function save(){
+  if(town)S.town=copyPos(town.captain);
+  try{localStorage.setItem(storageKey,JSON.stringify(S));saveOK=true}catch(e){saveOK=false}
+}
 function log(s){S.log.unshift({day:S.day,s});S.log.length=Math.min(50,S.log.length)}
 function notify(s,t=3){notice=s;until=performance.now()+t*1000;updateHUD()}
 function discover(i){
@@ -83,7 +89,7 @@ function beachcomb(){
   log(msg);notify(msg,3.8);
 }
 function sail(p,i){
-  if(active)return;
+  if(active||town)return;
   resetCamera(false);travelTip=false;S.moor=null;S.goal=null;S.shoal=null;
   if(i){p=landing(i);S.goal=i.id}
   p={x:clamp(p.x,-W,W),y:clamp(p.y,-H,H)};
@@ -188,7 +194,7 @@ function freeSpot(i,point,others,gap){
   return point;
 }
 function land(){
-  if(!here())return;
+  if(!here()||town)return;
   prepareShore();
   S.ashore=true;shoreTip=true;travelTip=false;paused=false;
   const i=active,e=currentLand();
@@ -440,6 +446,7 @@ const button=(a,title,style='soft',disabled=false,label='')=>'<button class="'+s
 const row=(text,sub,buttons='',img='')=>'<div class="row">'+(img?ico(img):'')+'<div class="item"><strong>'+text+'</strong>'+(sub?'<small>'+sub+'</small>':'')+'</div>'+buttons+'</div>';
 function updateHUD(){
   document.body.classList.toggle('ashore',!!active);
+  document.body.classList.toggle('in-town',!!town);
   const title=S.party[0];
   markup($('#health'),Array.from({length:5},(_,i)=>ico(i<title.hp?'heart':'empty')).join(''));
   $('#captain').title='Captain '+title.name+' • '+title.hp+'/5 health';
@@ -452,7 +459,9 @@ function updateHUD(){
   let hint='',controls='';
   $('[data-do=chart]').title=active?'Island map (M)':'Sea chart (M)';
   $('[data-do=chart]').ariaLabel=active?'Island map':'Sea chart';
-  if(active){
+  if(town){
+    hint=townBar();
+  }else if(active){
     const members=S.party.map((m,j)=>button('select-'+j,
       '<span><i style="--c:'+(j?'#53d4ff':'#ffce42')+'"></i>'+ico(m.gun?'gun':'sword')+'</span><div class="hp"><b style="width:'+100*m.hp/m.max+'%"></b></div>',
       'unit'+(selected.includes(j)?' selected':'')+(m.holdFire?' silent':''),!m.hp,
@@ -469,8 +478,8 @@ function updateHUD(){
       button('embark','Board ship','soft')+'</div></div>';
   }else if(here()){
     let i=here();
-    hint='<div class="bar plank"><div class="loc">'+ico(i.town?'anchor':'palm')+i.name+'</div>'+
-      (i.town?button('port',S.job?.id===i.id?'Deliver parcel':'Visit port','gold'):'')+
+    hint='<div class="bar plank'+(i.town?' moored':'')+'"><div class="loc">'+ico(i.town?'anchor':'palm')+i.name+'</div>'+
+      (i.town?button('port',S.job?.id===i.id?'Deliver parcel':'Visit port','gold')+button('town','Enter town'):'')+
       button('land','Go ashore',i.town?'soft':'gold')+'</div>';
   }else if(travelTip){
     hint='<div class="hint">'+ico('cursor')+'Click to sail <span class="dot">•</span> Drag to explore</div>';
@@ -479,6 +488,7 @@ function updateHUD(){
     hint='<div class="bar plank"><div class="loc">'+label+'</div>'+button('stop','Stop')+'</div>';
   }
   markup($('#action'),hint);markup($('#orders'),controls);
+  if(town&&!town.map)layoutTown();
 }
 function jobHTML(i){
   if(!S.job&&!i)return '<p class="small">Visit a port to take a delivery job.</p>';
@@ -504,8 +514,10 @@ function portHTML(i){
     content=row('Rest at the inn','Restore everyone’s health in one day.',button('rest','Rest '+Math.min(10,S.gold),'gold',S.party.every(m=>m.hp===m.max)))+
       row('Hire a sailor',S.party.length+' of 8 berths filled',button('hire','Hire 35','gold',S.gold<35||S.party.length>=8))+crewHTML(true);
   }
-  return summary+'<div class="tabs">'+['Market','Jobs','Crew'].map(t=>button('tab-'+t,t,'tab'+(tab===t?' selected':''))).join('')+'</div>'+content+
-    '<div id="outcome" role="status">'+portMsg+'</div>';
+  if(tab==='Equipment')content=crewHTML(true);
+  const tabs=town?townServices[town.door].tabs:['Market','Jobs','Crew'];
+  const nav=tabs.length>1?'<div class="tabs">'+tabs.map(t=>button('tab-'+t,t,'tab'+(tab===t?' selected':''))).join('')+'</div>':'';
+  return summary+nav+content+'<div id="outcome" role="status">'+portMsg+'</div>';
 }
 function crewHTML(port=false){
   return S.party.map((m,j)=>row((j?'':'Captain ')+m.name,m.hp+'/'+m.max+' health • '+(m.gun?'Pistol':'Cutlass'),port&&!m.gun?button('equip-'+j,'Pistol 40','soft',S.gold<40):'',m.gun?'gun':'sword')).join('');
@@ -519,6 +531,7 @@ function journal(){
 function guide(){
   return '<h2>At sea</h2><p>Click water to sail or an island to drop anchor. Click a tiny palm sandbar to search for flotsam. Drag to look around. The compass centers your ship. Use the chart to plot longer routes.</p>'+
     '<h2>Build your fortune</h2><p>Anchor symbols mark ports. Buy local specialties and sell them where demand is high. Jobs pay for deliveries and dock work. A day passes after a long crossing, shore visit or night at the inn.</p>'+
+    '<h2>In town</h2><p>Enter town from a moored ship. Tap a road to walk or a roof to visit. Pause to change orders or use Hold to stop. Tap Board ship to walk back to the quay. Only rest and dock work cost a day.</p>'+
     '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow tan trails to ? encounters and X finds. Tap each bend to stay on the trail or cut across the dark jungle. Trails boost walking speed by 25% and dense jungle slows it by 30% for both sides. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
     '<h2>River crossings</h2><p>Deep water blocks movement. Tap the wooden bridge for normal speed or look for pale water and stones. A ford slows both sides to half speed. Both crossings leave you exposed. Scout for guards from the leaves, then tap the far bank beyond your chosen crossing.</p>'+
     '<h2>Rescue at the outpost</h2><p>Reach the pink prisoner unseen, pay nearby guards or defeat them. The prisoner follows the sailor who frees them. Protect them on the way back to the white landing. To beach sends your selection there. Bring the prisoner and a living sailor back for '+RESCUE_REWARD+' gold. Boarding early ends the escort.</p>'+
@@ -540,7 +553,10 @@ function show(mode){
   modal=mode;let title='',html='',img='log';
   if(mode==='port'){
     if(!here()?.town||active){closeModal();return}
-    title=here().name;img='anchor';html=portHTML(here());
+    title=town?town.door:here().name;
+    img=town?townSymbols[title]:'anchor';
+    const info=town&&townServices[title].info;
+    html=info?'<p>'+info+'</p>':portHTML(here());
   }
   if(mode==='crew'){
     title='Your crew';img='people';html='<p class="small">Gold marks your captain. Blue marks your sailors. Visit a port to heal, recruit or buy pistols.</p>'+crewHTML();
@@ -564,7 +580,7 @@ function show(mode){
     html='<small>Tap land to send the selected sailors there. Gold marks a discovery, white marks your landing and shields mark cover.</small><canvas id="chart" width="810" height="520" aria-label="Island chart"></canvas><div id="chartInfo"></div>';
   }else if(mode==='chart'){
     title='Sea chart';img='map';selectedPort=S.job?.id??null;
-    html='<small>Choose a coast to plot a route. Gold anchors mark ports. Uncharted islands are marked with a question mark.</small><canvas id="chart" width="810" height="520" aria-label="World chart"></canvas><div id="chartInfo"></div>';
+    html='<small>'+(town?'Board your ship to set a course.':'Choose a coast to plot a route.')+' Gold anchors mark ports. Uncharted islands are marked with a question mark.</small><canvas id="chart" width="810" height="520" aria-label="World chart"></canvas><div id="chartInfo"></div>';
   }
   if(mode==='menu'){
     title='Voyage paused';img='pause';
@@ -584,7 +600,7 @@ function show(mode){
 }
 function pause(){
   if(modal){closeModal();return}
-  if(!active){save();show('menu');return}
+  if(!active&&!town){save();show('menu');return}
   paused=!paused;save();updateHUD();
 }
 function action(cmd,shift){
@@ -597,6 +613,7 @@ function action(cmd,shift){
     case 'out':zoomBy(1/1.22);break;
     case 'home':resetCamera();break;
     case 'stop':S.ship.route=[];S.goal=null;S.shoal=null;save();updateHUD();break;
+    case 'town':enterTown();break;
     case 'land':land();break;
     case 'embark':if(active&&currentLand().rescue?.prisoner)show('abandon');else embark();break;
     case 'abandon':if(modal==='abandon'){closeModal();embark()}break;
@@ -605,12 +622,12 @@ function action(cmd,shift){
     case 'all':selectAll();resetCamera(false);updateHUD();break;
     case 'group':grouping=!grouping;notify(grouping?'Tap sailors to add or remove • + to finish':'Group selected',2);break;
     case 'select':selectUnit(j,shift||grouping);resetCamera(false);break;
-    case 'hold':holdPosition();break;
+    case 'hold':if(town)townOrder(null);else holdPosition();break;
     case 'holdfire':setHoldFire(true);break;
     case 'openfire':setHoldFire(false);break;
     case 'choose':chooseEvent(k);break;
     case 'plot':closeModal();sail(null,isles[selectedPort]);break;
-    case 'port':tab=S.job?.id===S.moor?'Jobs':'Market';portMsg='';show('port');break;
+    case 'port':if(town)return;tab=S.job?.id===S.moor?'Jobs':'Market';portMsg='';show('port');break;
     case 'tab':tab=k;portMsg='';show('port');$('#panel').scrollTop=0;break;
     case 'restart':{
       const s=$('#seed').value.trim();
@@ -622,7 +639,7 @@ function action(cmd,shift){
 }
 document.addEventListener('click',e=>{
   let b=e.target.closest('button');
-  if(b&&!b.disabled)action(b.dataset.do,e.shiftKey);
+  if(b?.dataset.do&&!b.disabled)action(b.dataset.do,e.shiftKey);
   else if(e.target===$('#backdrop'))closeModal();
 });
 document.addEventListener('keydown',e=>{
@@ -639,6 +656,7 @@ document.addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();
   if(k==='l')show('log');
   if(k==='m')show('chart');
+  if(town){if(k==='h')townOrder(null);return}
   if(k==='+'||k==='=')zoomBy(1.22);
   if(k==='-')zoomBy(1/1.22);
   if(active){
@@ -651,5 +669,5 @@ document.addEventListener('keydown',e=>{
 });
 window.addEventListener('pagehide',save);
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){save();if(active&&!paused){paused=true;updateHUD()}}
+  if(document.hidden){save();if((active||town)&&!paused){paused=true;updateHUD()}}
 });
