@@ -51,7 +51,7 @@ Crossing the gate keeps the same beach, discoveries and expedition. Reloading in
 
 Going ashore expands the same coastline to three times its chart width and height. A trail from the beach leads to a camp. Each island has its own mix of traders, hidden cargo, guarded ruins, castaways and other discoveries. The crew uncovers ground as it travels. Tap the inset map or press M to send the selection across the island. Question marks signal choices. X marks a find. Walk away from an encounter to leave it for another visit.
 
-Each sailor and enemy moves at **125%** of their usual speed on tan trails, **100%** on open grass or sand and **70%** in dark green thickets. Click or tap each bend to follow a winding trail, or aim straight across the jungle for a shorter route. A single order goes directly toward the destination wherever the coastline and rivers allow.
+By default, each sailor and enemy moves at **125%** of their usual speed on tan trails, **100%** on open grass or sand and **70%** in dark green thickets. Click or tap each bend to follow a winding trail, or aim straight across the jungle for a shorter route. A single order goes directly toward the destination wherever the coastline and rivers allow.
 
 Some medium and large wilderness islands have a river. **Deep blue water blocks movement.** A wooden bridge carries both sides at normal speed and may have guards. Follow the bank to pale shallows with stepping stones for a quieter approach. This **ford** halves movement speed for sailors and enemies. Both crossings leave you exposed.
 
@@ -85,7 +85,7 @@ Choose **Visit port → Crew** or walk to the **Tavern**. The captain and crew s
 
 All conscious crew share sightings. If a scout falls, enemies outside the remaining crew’s sight disappear. Sites stay marked. The extra sight lets you spot a prisoner earlier, but you still have to get close to pay the guards or cut the ropes. Pistol range stays at 34 and cutlass reach at 6.
 
-Select **one medic** and tap the fallen sailor’s gray dot or their highlighted crew button. The medic takes a walkable route, including a bridge or ford if needed. Watch the mint ring fill around the patient during **three seconds** of treatment. Tactical pause and reloading the page freeze progress.
+Select **one medic** and tap the fallen sailor’s gray dot or their highlighted crew button. The medic takes a walkable route, including a bridge or ford if needed. Watch the mint ring fill around the patient during **three seconds** of treatment, or **two** with Field surgeon. Tactical pause and reloading the page freeze progress.
 
 Giving the medic a move, attack or **Hold** order cancels treatment. An alerted enemy within striking distance or with a clear pistol shot can interrupt it, even while reloading. Clear the danger and give the order again. Only a completed treatment uses the dressing. Rest at an inn to refill it. Boarding, revisiting and reloading keep each specialist’s role and supplies.
 
@@ -96,13 +96,43 @@ Giving the medic a move, attack or **Hold** order cancels treatment. An alerted 
 3. To try treatment, select **Kit** (**2**), choose **Hold Fire** and send Kit alone to that patrol at **35% across and 27% down**. Resume after the alert. Once Kit falls, **Board ship** and go ashore again to regroup on the beach.
 4. Select **Juno** (**7**) and tap Kit’s crew button. Try **Hold** to interrupt the ring, then tap Kit again. Pause mid-treatment, reload and resume. Kit should return with **1 HP** and Juno should have **no dressing** until the next inn rest.
 
+### Veterans
+
+Tap the captain or the crew count to see each sailor’s health, role, weapon, XP and skill. At **3 XP**, a gold **Promote** prompt appears on the crew count. Tap it to choose a permanent skill, or decide later in **Visit port → Crew** or at the **Tavern**. The captain can earn a promotion too.
+
+| Expedition event | Who earns XP | XP |
+| --- | --- | ---: |
+| Search a find or resolve a site encounter | The closest conscious sailor at the site | 1 |
+| Spot an unknown site beyond ordinary sight | The scout who reveals it | 1 |
+| Defeat an enemy | Each sailor who damaged that enemy, once per enemy | 1 |
+| Finish stabilizing a fallen sailor | The medic who used a dressing | 2 |
+| Bring a prisoner safely to the beach | The prisoner’s guide at extraction | 3 |
+
+Walking, boarding, marking sites from a chart and walking away from a choice give no XP. A scout can earn separate credit for spotting a distant site and later searching it. Repeated hits on the same enemy, interrupted treatment and revisiting completed sites give no extra credit.
+
+Everyone can choose **Tough** for +1 maximum HP. A healthy sailor gains the extra heart immediately. Wounded or fallen sailors keep their current HP. The second choice depends on the sailor’s role and current weapon.
+
+| Crew member | Second choice | Effect |
+| --- | --- | --- |
+| Scout or ordinary cutlass wielder | Pathfinder | Walk at 90% speed in dense jungle instead of 70%. |
+| Medic | Field surgeon | Stabilize in 2 seconds instead of 3. Each treatment still costs one dressing. |
+| Captain or ordinary sailor with a pistol | Marksman | Reload in 1.25 seconds instead of 1.55. |
+
+Each sailor gets **one promotion** and keeps earning lifetime XP. Boarding, town visits and reloads preserve injuries, XP, pending choices and learned skills. Existing crews start at 0 XP with their names, roles, equipment, health and dressings intact.
+
+### Try promoting Bo at Turtle Atoll
+
+1. In a fresh browser profile, follow the [Turtle Atoll rescue](#try-the-turtle-atoll-rescue) in world **941768**. Send only Bo, pay the guards and bring the prisoner back to the beach.
+2. At **170 gold**, look for **Promote Bo**. Reload before choosing. Open the crew panel and check that Bo has **3 XP** and the four who stayed behind have **0 XP**.
+3. Pick **Marksman** or **Tough**, board, go ashore again and reload. Bo should still have **3 XP** and the chosen skill. The rescue should stay complete and the promotion prompt should be gone.
+
 ### Clear shots
 
 Pause and select **one sailor with a pistol**. The white dashed circle reaches **34 shore units**. The number in range includes blocked opponents. Lines highlight up to three visible enemies inside the circle, starting with your target and the nearest others. A solid green line means a clear angle. An interrupted orange line marks a blocked shot, with a cross on the first obstacle. These previews work by tap, even before a patrol spots you. They never start a fight.
 
 - **Dark-edged rock formations and walls of cut stone on ruins** stop pistol fire in either direction. A blocked pistol stays ready and leaves shield protection untouched. Both sides can climb over low stone. Anyone standing on top can shoot and be shot over that piece of stone. Scatterings of small rocks, foliage, river water, bridges and fords do not stop bullets.
 - **Mint shield circles** still stop every other incoming pistol shot that gets through. Watch the line as you move from behind a rock to the edge of a shield. A pistol user must have a clear angle to help a cutlass attack flank an enemy.
-- **A gold ring** beside a pistol fills during reload. A **solid mint dot** means ready. Pistols take **1.55 seconds** to reload for your crew and **2.45 seconds** for enemies. Unalerted guards keep their initial delay until the band engages. Pause or reload the page to freeze the action. Resume to continue from the same point.
+- **A gold ring** beside a pistol fills during reload. A **solid mint dot** means ready. Pistols take **1.55 seconds** to reload for your crew, **1.25 seconds** with Marksman and **2.45 seconds** for enemies. Unalerted guards keep their initial delay until the band engages. Pause or reload the page to freeze the action. Resume to continue from the same point.
 - Tap a visible enemy to pursue. If the shot is blocked, the shooter looks for a short walk to a clear angle. Enemies can do the same. Tap open ground for a specific move or **Hold** to stay put. Both orders leave fire orders unchanged.
 
 ### Ambushes
@@ -188,4 +218,4 @@ The static game is in `dist`. It uses ordinary JavaScript, an HTML canvas and on
 
 Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, scouting and alerts, travel to every site and back, bridge and ford routes, pursuit, town visits, port jobs, encounter outcomes, tactical orders, physical cover, firing angles, reload timing, coordinated ambushes, enemy retreats and save migration. The tests use small stubs for display and storage and run independently of the browser.
 
-The same suite checks all three rescue approaches at Turtle Atoll, a mid-ford reload, a bridge detour, covering fire, defeat, abandonment and repeat visits. It also checks recruitment, scout vision, treatment across a river, interruptions, incapacitation and older rosters. Run `node tools/check-river-chart.cjs` for chart hints and river mouths. The [browser tests](docs/browser-testing.md) include a ransom, extraction and specialist playthrough on desktop and touch screens.
+The same suite checks all three rescue approaches at Turtle Atoll, a mid-ford reload, a bridge detour, covering fire, defeat, abandonment and repeat visits. It also checks recruitment, scout vision, treatment across a river, interruptions, incapacitation, older rosters, individual XP, combat assists, promotion choices and all four field skills. Run `node tools/check-river-chart.cjs` for chart hints and river mouths. The [browser tests](docs/browser-testing.md) include a ransom, extraction, promotion and specialist playthrough on desktop and touch screens.

@@ -276,7 +276,7 @@ function shoreView(){
   for(const m of S.party)if(m.treatment&&!m.route.length){
     const p=S.party[m.treatment.patient],x=sx(p),y=sy(p),radius=r+6;
     circle(x,y,radius,null,'#112337',6);
-    ctx.beginPath();ctx.arc(x,y,radius,-TAU/4,TAU*(m.treatment.elapsed/TREAT_SECONDS-.25));
+    ctx.beginPath();ctx.arc(x,y,radius,-TAU/4,TAU*(m.treatment.elapsed/treatmentSeconds(m)-.25));
     ctx.strokeStyle='#8effc0';ctx.lineWidth=4;ctx.stroke();
   }
   islandMap($('#localMap'));
