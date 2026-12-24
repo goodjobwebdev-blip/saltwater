@@ -6,16 +6,10 @@ const { gameScripts } = require('./scripts.cjs');
 
 const factor = Number(process.argv[2]);
 const voyage = process.argv.slice(3);
-assert([3, 6, 9].includes(factor) && voyage.length);
+assert([3, 6].includes(factor) && voyage.length);
 const dist = path.resolve(__dirname, '../../dist');
 const scripts = gameScripts(fs.readFileSync(path.join(dist, 'index.html'), 'utf8'));
-const game = scripts.map(name => {
-  const source = fs.readFileSync(path.join(dist, name), 'utf8');
-  if (name !== 'jungle.js') return source;
-  const declaration = /\bconst SHORE=3(?=,)/g;
-  assert.equal(source.match(declaration)?.length, 1, 'Recheck the live shore multiplier');
-  return source.replace(declaration, 'const SHORE=' + factor);
-}).join('\n');
+const game = scripts.map(name => fs.readFileSync(path.join(dist, name), 'utf8')).join('\n');
 
 // As in check-river-chart.cjs, keep saves in memory and disable drawing and timers.
 const noop = () => {};
@@ -32,17 +26,19 @@ function element() {
   };
 }
 const run = new Function('document', 'window', 'localStorage', 'devicePixelRatio',
-  'setInterval', 'requestAnimationFrame', 'assert', 'voyage',
+  'setInterval', 'requestAnimationFrame', 'assert', 'voyage', 'factor',
   game + '\nreturn (' + probe.toString() + ')(voyage);');
 const result = run(
   { body: element(), querySelector, createElement: element, addEventListener: noop },
   { addEventListener: noop, innerWidth: 810, innerHeight: 520 },
   { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-  1, noop, noop, assert, voyage);
+  1, noop, noop, assert, voyage, factor);
 console.log(JSON.stringify(result));
 
 function probe(legs) {
   assert.equal(typeof setupRescue, 'function', 'Missing setupRescue. Check rescue.js in dist/index.html');
+  // The control replays the original generator. Factor 6 uses the live default.
+  if (factor === 3) newShoreSpec = () => ({ generation: 1, shoreScale: 3 });
   start(941768);
   const target = isles.find(i => i.name === legs.at(-1));
   assert(target);
@@ -59,7 +55,7 @@ function probe(legs) {
   }
   assert.deepEqual(S.land, {});
   const arrival = copyPos(S.ship);
-  const eligible = riverEligible(target, SHORE), roll = riverRoll(target);
+  const eligible = riverEligible(target), roll = riverRoll(target);
   const before = riverDiscovery(target);
   assert.equal(before, eligible && roll ? 'possible' : null);
 
@@ -77,6 +73,10 @@ function probe(legs) {
   const landingMs = performance.now() - startTime;
   const e = currentLand(), river = active.river;
   assert(S.ashore && saveOK);
+  assert.equal(e.shoreScale, factor);
+  assert.equal(e.generation, factor === 3 ? 1 : 2);
+  assert.equal(active.rx, target.rx * factor);
+  assert.equal(active.ry, target.ry * factor);
   assert.equal(riverEligible(active), eligible);
   assert.equal(Boolean(river), Boolean(e.river));
   const after = riverDiscovery(target);
@@ -123,7 +123,7 @@ function probe(legs) {
   }
 
   // Two single-sailor orders. Walk a copy without fights, pauses or party separation.
-  function sample() {
+  function sample(branch) {
     const unit = copyPos(home), sites = e.loot;
     const unseen = new Set([...sites, ...e.cover].filter(p => !p.seen));
     const unvisited = new Set(sites), crossings = new Set();
@@ -137,7 +137,8 @@ function probe(legs) {
       previous = label;
       last = ticks;
     }
-    for (const goal of [camp, chest]) {
+    const goals = branch ? branch.map(index => sites[index]) : [camp, chest];
+    for (const goal of goals) {
       unit.route = routeTo(unit, goal).waypoints;
       while (unit.route.length) {
         assert(++ticks < 30000 && shorePace(unit) > 0, 'Walk stalled');
@@ -163,6 +164,8 @@ function probe(legs) {
     return { camp: campTick / 30, total: ticks / 30, gap: gap / 30, stretch };
   }
   const walk = sample();
+  const ridge = e.trails && sample(e.trails.ridge);
+  const hollow = e.trails && sample([...e.trails.hollow, 0]);
 
   function checkArt() {
     pixels = [];
@@ -174,7 +177,7 @@ function probe(legs) {
     const ends = new Set();
     for (const { x, y } of pixels) {
       const d = here().z(x, y);
-      assert(d >= -2.5 && d <= 7 && active.river.tile(x * SHORE, y * SHORE), 'Misaligned mouth');
+      assert(d >= -2.5 && d <= 7 && active.river.tile(x * active.shoreScale, y * active.shoreScale), 'Misaligned mouth');
       if (Math.abs(d) < 1) ends.add(Math.sign(active.river.vertical ? y : x));
     }
     assert.deepEqual(ends, new Set([-1, 1]), 'Missing river mouth');
@@ -202,8 +205,8 @@ function probe(legs) {
   const i = shoreIsland(target);
   const wilderness = isles.filter(base => !base.town);
   return {
-    name: target.name, course, arrival, factor: SHORE, home, walk, landingMs, routeMs, worstMs,
-    width: 2 * i.w + 1, height: 2 * i.h + 1,
+    name: target.name, course, arrival, factor: e.shoreScale, generation: e.generation, home, walk, ridge, hollow, landingMs, routeMs, worstMs,
+    width: 2 * i.w + 1, height: 2 * i.h + 1, fogScale: FOG_SCALE,
     eastWest: span(i.w, x => i.z(x, 0)), northSouth: span(i.h, y => i.z(0, y)),
     sites: e.loot.map(p => p.kind), outbound: outbound.length, returns: returns.length,
     eligible, roll, before, after, attempt: e.river,
@@ -211,7 +214,7 @@ function probe(legs) {
     guarded: e.bands.some(b => b.name === 'Bridge watch'),
     vertical: river?.vertical, pixels: pixels.length,
     wilderness: wilderness.length,
-    eligibleCount: wilderness.filter(base => riverEligible(base, SHORE)).length,
-    hintCount: wilderness.filter(base => riverEligible(base, SHORE) && riverRoll(base)).length
+    eligibleCount: wilderness.filter(base => riverEligible(base)).length,
+    hintCount: wilderness.filter(base => riverEligible(base) && riverRoll(base)).length
   };
 }
