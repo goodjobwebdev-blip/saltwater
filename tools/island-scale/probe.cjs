@@ -2,18 +2,20 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { gameScripts } = require('./scripts.cjs');
 
 const factor = Number(process.argv[2]);
 const voyage = process.argv.slice(3);
 assert([3, 6, 9].includes(factor) && voyage.length);
-const game = ['world', 'art', 'game', 'jungle', 'rivers', 'combat', 'jungledraw', 'view']
-  .map(name => {
-    const source = fs.readFileSync(path.join(__dirname, '../../dist', name + '.js'), 'utf8');
-    if (name !== 'jungle') return source;
-    const declaration = /\bconst SHORE=3(?=,)/g;
-    assert.equal(source.match(declaration)?.length, 1, 'Recheck the live shore multiplier');
-    return source.replace(declaration, 'const SHORE=' + factor);
-  }).join('\n');
+const dist = path.resolve(__dirname, '../../dist');
+const scripts = gameScripts(fs.readFileSync(path.join(dist, 'index.html'), 'utf8'));
+const game = scripts.map(name => {
+  const source = fs.readFileSync(path.join(dist, name), 'utf8');
+  if (name !== 'jungle.js') return source;
+  const declaration = /\bconst SHORE=3(?=,)/g;
+  assert.equal(source.match(declaration)?.length, 1, 'Recheck the live shore multiplier');
+  return source.replace(declaration, 'const SHORE=' + factor);
+}).join('\n');
 
 // As in check-river-chart.cjs, keep saves in memory and disable drawing and timers.
 const noop = () => {};
@@ -40,6 +42,7 @@ const result = run(
 console.log(JSON.stringify(result));
 
 function probe(legs) {
+  assert.equal(typeof setupRescue, 'function', 'Missing setupRescue. Check rescue.js in dist/index.html');
   start(941768);
   const target = isles.find(i => i.name === legs.at(-1));
   assert(target);

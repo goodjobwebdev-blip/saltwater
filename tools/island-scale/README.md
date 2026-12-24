@@ -2,13 +2,21 @@
 
 **Keep factor 3 for now.** Test factor 6 next with more reasons to stop. Reserve 9 for a later trial after fixing long gaps, landing stalls and memory use. Camp stays within two seconds of landing, but four of five triple-size routes go more than 15 seconds without a new sight or interaction. Orchid Cay also gains a river at both larger sizes.
 
-Run from the repository root with Node 24, without installing packages.
+Run from the repository root with Node 24, without installing packages. This quick check verifies script order, lands at Roseport at factor 3, tests the site routes and reloads the save.
+
+```sh
+node tools/island-scale/check.cjs
+```
+
+The full comparison covers all five approaches at factors 3, 6 and 9.
 
 ```sh
 node tools/island-scale/compare.cjs
 ```
 
-This prints Markdown tables to stdout and progress to stderr. Allow a few minutes. The runner starts 45 independent Node processes (5 approaches × 3 sizes × 3 trials). Each child reads the game's scripts, checks for one `const SHORE=3` declaration and substitutes the factor in memory. All consumers, including the chart and art, see the same factor. Each voyage starts with `start(941768)`, stubbed display and private in-memory storage. No files or browser saves are written.
+This prints Markdown tables to stdout and progress to stderr. Allow a few minutes. The runner starts 45 independent Node processes (5 approaches × 3 sizes × 3 trials). Each child loads local scripts in [page order](../../dist/index.html), checks for one `const SHORE=3` declaration in `jungle.js` and substitutes the factor in memory. All consumers, including the chart and art, see the same factor. Each voyage starts with `start(941768)`, stubbed display and private in-memory storage. No files or browser saves are written.
+
+**I00.1 rerun after P06.** All 45 trials passed on [975c143](https://github.com/goodjobwebdev-blip/saltwater/commit/975c143165baa1064711bf0ddf1b0c473b671f65) with the updated probe. Approaches, geography, simulated walking times, site counts, river results and memory estimates matched I00. Only wall-clock timings varied. The tables retain the original I00 medians.
 
 ## Matched approaches
 
