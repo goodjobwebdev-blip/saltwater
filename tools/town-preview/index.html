@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Saltwind • Town preview</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../../dist/style.css">
+  <link rel="stylesheet" href="town.css">
+  <script defer src="../../dist/world.js"></script>
+  <script defer src="../../dist/art.js"></script>
+  <script defer src="town.js"></script>
+  <script defer src="draw.js"></script>
+  <script defer src="preview.js"></script>
+</head>
+<body>
+  <main>
+    <canvas id="town" aria-label="Tap a tan road to walk"></canvas>
+    <svg aria-hidden="true"><polyline/><circle r="6"/></svg>
+    <div id="signs"></div>
+    <div id="gold" aria-label="Captain" role="img"></div>
+    <header>
+      <div id="voyage" class="plank">
+        <span id="portrait"></span>
+        <div>Saltwind<small id="world"></small></div>
+      </div>
+      <nav class="plank" aria-label="Town"></nav>
+      <button id="pause" class="plank"></button>
+    </header>
+    <footer>
+      <div id="message" class="plank">
+        <span id="status" role="status"></span>
+        <button id="hold" class="soft" title="Hold position (H)" hidden>Hold</button>
+      </div>
+      <div id="start" class="plank" role="group" aria-label="Start at">
+        Start at
+        <button class="soft" id="quay">Quay</button>
+        <button class="soft" id="gate">Jungle gate</button>
+      </div>
+    </footer>
+    <dialog id="panel" aria-labelledby="heading">
+      <form method="dialog">
+        <div class="line"><h1 id="heading"></h1><button class="close" aria-label="Close">×</button></div>
+        <h2>Sample services</h2>
+        <small>Preview only. Your voyage stays unchanged.</small>
+        <div id="services" class="vertical"></div>
+        <p id="outcome" role="status"></p>
+        <button class="gold">Back to street</button>
+      </form>
+    </dialog>
+  </main>
+</body>
+</html>
