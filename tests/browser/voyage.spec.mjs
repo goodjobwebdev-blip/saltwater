@@ -44,7 +44,7 @@ test('loads the sea and HUD, pauses, resumes and records the world', async ({ pa
   expect(fonts).toBeGreaterThan(0);
   for (const file of [
     'style.css', 'saltwind.woff', 'world.js', 'art.js', 'game.js', 'jungle.js',
-    'rivers.js', 'combat.js', 'jungledraw.js', 'view.js',
+    'rivers.js', 'combat.js', 'specialists.js', 'rescue.js', 'jungledraw.js', 'view.js',
   ]) {
     expect(assets).toContain('/saltwater/' + file);
   }
@@ -135,4 +135,69 @@ test('Driftwood Atoll rejects a move into deep river water', async ({ page }) =>
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.locator('#notices')).toContainText('Deep water');
   await expect(page.locator('#notices')).toContainText('bridge or ford');
+});
+
+test('Fairwind specialists scout Briar Cay and stabilize Kit after boarding', async ({ page }) => {
+  test.setTimeout(90_000);
+  await newVoyage(page, 374994);
+  await sail(page, 'Fairwind');
+  await activate(button(page, 'Visit port'));
+  await activate(button(page, 'Crew'));
+  const port = page.getByRole('dialog');
+  await expect(port).toContainText('Normal weapon range');
+  await expect(port).toContainText('One dressing per inn rest');
+  await expect(button(page, 'Hire sailor for 35 gold')).toBeEnabled();
+  await capture(page, 'recruits');
+  await activate(button(page, 'Hire scout for 50 gold'));
+  await activate(button(page, 'Hire medic for 60 gold'));
+  await expect(button(page, 'Hire sailor for 35 gold')).toBeDisabled();
+  await activate(button(page, 'Close'));
+  await expect(button(page, '10 gold')).toBeVisible();
+
+  await activate(button(page, 'Sea chart'));
+  const chart = page.locator('#chart');
+  await chart.scrollIntoViewIfNeeded();
+  await pointAt(chart, .594, .415); // Briar Cay from Fairwind, landing at (-144, 0).
+  await activate(button(page, 'Set course'));
+  await activate(button(page, 'Go ashore'));
+  const scout = page.getByRole('button', { name: /^Mar • Scout/ });
+  const medic = page.getByRole('button', { name: /^Juno • Medic • 1 dressing/ });
+  await activate(scout);
+  await activate(button(page, 'Hold Fire (F)'));
+  await expect(scout).toHaveAccessibleName(/Holding fire/);
+  await expect(scout.locator('.badge.scout')).toHaveCSS('position', 'absolute');
+  await expect(medic.locator('.badge.medic')).toBeVisible();
+  await pointAt(await openMap(page, 'Briar Cay'), .28, .438); // (-128, -23)
+  // The patrol site (-88, -85) is beyond ordinary sight.
+  await expect.poll(() => page.evaluate(() => {
+    const save = JSON.parse(localStorage.getItem('saltwind-v1'));
+    return save.land[save.moor].loot.find(l => l.kind === 'patrol').seen;
+  })).toBe(true);
+  await capture(page, 'scouting');
+
+  await activate(page.getByRole('button', { name: /^Kit •/ }));
+  await activate(button(page, 'Hold Fire (F)'));
+  await pointAt(await openMap(page, 'Briar Cay'), .349, .272);
+  await activate(button(page, 'Resume')); // Guard spotted Kit.
+  await expect(page.getByRole('button', { name: /^Kit • 0 HP/ })).toBeDisabled({ timeout: 20_000 });
+  await activate(button(page, 'Board ship'));
+  await activate(button(page, 'Go ashore'));
+  await activate(medic);
+  await activate(button(page, 'Treat Kit • 0 HP • Cutlass'));
+  await expect(page.locator('#orders')).toContainText('Juno treating Kit');
+  await activate(button(page, 'Pause'));
+  const progress = () => page.evaluate(() => JSON.parse(localStorage.getItem('saltwind-v1'))
+    .party[6].treatment.elapsed);
+  const elapsed = await progress();
+  expect(elapsed).toBeGreaterThan(0);
+  await page.reload();
+  expect(await progress()).toBe(elapsed);
+  await expect(scout).toBeVisible();
+  await expect(medic).toBeVisible();
+  await expect(page.locator('#orders')).toContainText('Juno treating Kit');
+  await activate(button(page, 'Resume'));
+  await capture(page, 'treatment');
+  await expect(button(page, 'Kit • 1 HP • Cutlass')).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Juno • Medic • No dressing/ })).toBeVisible();
+  await expect(page.locator('#orders')).not.toContainText('Juno treating Kit');
 });

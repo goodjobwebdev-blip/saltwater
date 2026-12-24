@@ -50,9 +50,10 @@ function shotBlocker(a,b,stones=active.obstacles){
   }
   return hit&&{stone:hit,x:a.x+dx*first,y:a.y+dy*first};
 }
-function inReach(m,target){
-  return m.hp>0&&target.hp>0&&dist(m,target)<=(m.gun?GUN_RANGE:6)&&(!m.gun||!shotBlocker(m,target));
+function weaponReaches(m,target){
+  return dist(m,target)<=(m.gun?GUN_RANGE:6)&&(!m.gun||!shotBlocker(m,target));
 }
+function inReach(m,target){return m.hp>0&&target.hp>0&&weaponReaches(m,target)}
 function autoTarget(m,targets){
   const living=targets.filter(v=>v.hp>0);
   const exposed=m.gun&&near(m,living.filter(v=>inReach(m,v)));
