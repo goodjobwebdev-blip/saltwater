@@ -96,10 +96,14 @@ test('Roseport redirects a paused visit, trades, equips and hires once across re
 
   await visit(page, 'Tavern');
   await expect(button(page, 'Rest 10')).toBeDisabled();
-  await click(page, 'Hire 35');
-  await expect(dialog.getByRole('status')).toContainText('joined your crew');
-  expect((await saved(page)).party).toHaveLength(6);
-  expect((await saved(page)).gold).toBe(gold - 75);
+  await expect(button(page, 'Hire sailor for 35 gold')).toBeEnabled();
+  await expect(button(page, 'Hire scout for 50 gold')).toBeEnabled();
+  await click(page, 'Hire medic for 60 gold');
+  await expect(dialog.getByRole('status')).toContainText('joined your crew as a medic');
+  const hired = await saved(page);
+  expect(hired.party).toHaveLength(6);
+  expect(hired.party[5]).toMatchObject({ role: 'medic', dressing: true });
+  expect(hired.gold).toBe(gold - 40 - 60);
   await reloadIdle(page);
   await visit(page, 'Shipyard');
   const door = await captain(page);
@@ -111,6 +115,7 @@ test('Roseport redirects a paused visit, trades, equips and hires once across re
   await expect(dialog).toContainText('Timber × 1');
   await click(page, 'Crew');
   await expect(dialog).toContainText('6 of 8 berths filled');
+  await expect(dialog).toContainText('Mar • Medic • 1 dressing');
   expect((await saved(page)).party[1].gun).toBe(true);
 });
 

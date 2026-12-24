@@ -222,14 +222,24 @@ function shoreView(){
   }
   const pistols=[];
   function dot(m,j,bad,captive=false){
-    if(!m.hp||bad&&!inSight(m))return;
+    if(bad&&!inSight(m))return;
     const x=sx(m),y=sy(m),color=captive?PRISONER_COLOR:bad?'#ff584b':j?'#53d4ff':'#ffce42';
+    if(!m.hp){
+      circle(x,y,r,'#26384c','#b5c3cb',2);
+      line(ctx,'#ffbca8',x-3,y-3,x+3,y+3,2);
+      line(ctx,'#ffbca8',x-3,y+3,x+3,y-3,2);
+      return;
+    }
     circle(x,y+3,r+1,'#0c251880');
     if(!bad&&selected.includes(j))circle(x,y,r+3.5,null,'#fffbe0',2.5);
     circle(x,y,r,color,'#14283c',2.3);circle(x-r*.28,y-r*.28,r*.24,'#ffffffaa');
     if(m.gun){
       box(ctx,'#132439',x+2,y-2,Math.round(r),4);
       pistols.push({x:x+r+2,y:y-2,m,bad});
+    }
+    if(m.role==='scout')poly(ctx,'#112337',[x,y-6,x+5,y,x,y+6,x-5,y]);
+    if(m.role==='medic'){
+      box(ctx,'#112337',x-5,y-2,10,4);box(ctx,'#112337',x-2,y-5,4,10);
     }
     if(m.hp<m.max||bad||captive){
       box(ctx,'#1a2636',x-r-1,y-r-10,Math.round(r*2+2),5);
@@ -256,6 +266,12 @@ function shoreView(){
       ctx.beginPath();ctx.arc(x,y,4,-TAU/4,TAU*(gunProgress(m,bad)-.25));
       ctx.strokeStyle='#ffcd62';ctx.lineWidth=2.5;ctx.stroke();
     }
+  }
+  for(const m of S.party)if(m.treatment&&!m.route.length){
+    const p=S.party[m.treatment.patient],x=sx(p),y=sy(p),radius=r+6;
+    circle(x,y,radius,null,'#112337',6);
+    ctx.beginPath();ctx.arc(x,y,radius,-TAU/4,TAU*(m.treatment.elapsed/TREAT_SECONDS-.25));
+    ctx.strokeStyle='#8effc0';ctx.lineWidth=4;ctx.stroke();
   }
   islandMap($('#localMap'));
   const tally=mapLabel();if($('#tally').textContent!==tally)$('#tally').textContent=tally;

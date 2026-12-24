@@ -23,7 +23,7 @@ Each scenario runs in Chromium and WebKit. Desktop uses a mouse at 1280 × 800. 
 | Repeat the river test | `npm run test:browser -- --project=chromium-landscape -g Driftwood --repeat-each=3` |
 | Inspect the last report | `npx playwright show-report` |
 
-World **374994** covers the sea controls, a timber purchase at Fairwind and a landing at Briar Cay. The crew test queues an order for Bo, reloads while paused and waits for the chart maker after resuming. World **52690** checks the deep-water warning on Driftwood Atoll.
+World **374994** covers the sea controls, a timber purchase at Fairwind and a landing at Briar Cay. The crew test queues an order for Bo, reloads while paused and waits for the chart maker after resuming. The [specialist playthrough](../README.md#try-the-specialists-at-briar-cay) hires Mar and Juno, scouts the patrol, then reloads while Juno treats Kit. World **52690** checks the deep-water warning on Driftwood Atoll.
 
 World **941768** includes a [town delivery playtest](../README.md#try-a-delivery-in-world-941768). Run `npm run test:browser -- town.spec.mjs` to check the walk from the quay, changing or cancelling orders, trading, equipment, hiring, dock work, delivery and reloads in Roseport and Brinebay. The tests capture both street plans, a paused route, a purchase and the delivery receipt.
 

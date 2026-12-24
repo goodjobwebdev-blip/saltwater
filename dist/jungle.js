@@ -196,21 +196,22 @@ function discoverShore(){
     if(!active.brushes.has(key)){
       active.brushes.add(key);e.explored.push(key);
     }
-    for(const l of [...e.loot,...e.cover])if(!l.seen&&dist(l,p)<LANDMARK_SIGHT)l.seen=true;
+    for(const l of [...e.loot,...e.cover])if(!l.seen&&spotsSite(p,l))l.seen=true;
   }
   discoverRescue(e,pals);
 }
+function spotsSite(m,l){return dist(m,l)<(m.role==='scout'?SCOUT_SIGHT.open:LANDMARK_SIGHT)}
 // Only the target's footing matters. Explored ground never grants vision.
 function concealed(unit){return active.terrain(unit.x,unit.y)===JUNGLE}
 function detects(observer,target,sight){
   return observer.hp>0&&dist(observer,target)<=(concealed(target)?sight.jungle:sight.open);
 }
-function crewSees(p){return S.party.some(m=>detects(m,p,CREW_SIGHT))}
+function crewSees(p){return S.party.some(m=>detects(m,p,m.role==='scout'?SCOUT_SIGHT:CREW_SIGHT))}
 function inSight(foe){return foe.hp>0&&crewSees(foe)}
 function sheltered(m){return currentLand().cover.some(p=>dist(m,p)<=COVER)}
 function holdPosition(){
   for(const j of selected){
-    const m=S.party[j];m.route=[];m.holding=true;
+    const m=S.party[j];cancelTreatment(m);m.route=[];m.holding=true;
     if(!m.holdFire||!m.prepared){m.target=null;m.prepared=false}
   }
   shoreTip=false;save();notify('Holding position',1.8);
@@ -275,7 +276,7 @@ function victory(e,group){
 function flanking(attacker,target){
   const u=attacker.x-target.x,v=attacker.y-target.y;
   return alive().some(ally=>{
-    if(ally===attacker||ally.holdFire)return false;
+    if(ally===attacker||ally.holdFire||ally.treatment)return false;
     const d=dist(ally,target);
     if(ally.gun?!inReach(ally,target):d>7)return false;
     return u*(ally.x-target.x)+v*(ally.y-target.y)<-.45*Math.hypot(u,v)*d;
@@ -336,7 +337,7 @@ function encounterHTML(){
 }
 function beginEncounter(e,l){
   S.event=e.loot.indexOf(l);l.deferred=true;shoreTip=false;
-  for(const m of alive())if(dist(m,l)<15){m.route=[];m.target=null;m.prepared=false}
+  for(const m of alive())if(dist(m,l)<15){cancelTreatment(m);m.route=[];m.target=null;m.prepared=false}
   save();show('encounter');
 }
 function markSites(count,main=false){
@@ -364,7 +365,7 @@ function chooseEvent(cmd){
     if(mate){mate.gun=true;msg=mate.name+' now carries a pistol.'}
     else{S.gold+=35;msg='Sold a spare pistol for 35 gold.'}
   }else if(cmd==='heal'){
-    S.party.forEach(m=>m.hp=m.max);msg='The whole crew recovered.';
+    healCrew();msg='The whole crew recovered.';
   }else if(cmd==='map'||cmd==='peace'){
     if(cmd==='peace')S.gold-=15;
     msg=markSites(1,true);
@@ -392,7 +393,7 @@ function chooseEvent(cmd){
     if(['help','tracks','scout'].includes(cmd))msg+=markSites(cmd==='help'?1:2);
     if(cmd==='risk'||cmd==='locker'){
       const m=near(l,alive());m.hp=Math.max(0,m.hp-1);msg+=m.name+' lost one health.';
-      if(!m.hp)selectAll();
+      if(!m.hp)incapacitate(m);
     }
   }
   log(scene[0]+' • '+msg);closeModal();notify(msg,4);

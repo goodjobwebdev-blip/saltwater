@@ -26,7 +26,7 @@ function setupRescue(i,e){
 }
 function discoverRescue(e,pals){
   const r=e.rescue;
-  if(!r||r.state!=='held'||r.known||!pals.some(m=>dist(m,e.loot[r.site])<LANDMARK_SIGHT))return;
+  if(!r||r.state!=='held'||r.known||!pals.some(m=>spotsSite(m,e.loot[r.site])))return;
   r.known=true;shoreTip=false;paused=true;
   log(active.name+' • Found a prisoner at the rival outpost.');
   notify('Prisoner spotted • Reach the pink dot',4);save();
