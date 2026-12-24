@@ -10,7 +10,7 @@ function querySelector(key) {
   return controls.get(key);
 }
 const documentStub = {body: querySelector('body'), querySelector, addEventListener(type,fn) { this[type]=fn }};
-const game = ['world','game','jungle','rivers','combat','rescue','jungledraw'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
+const game = ['world','game','jungle','rivers','combat','specialists','rescue','jungledraw'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 const suite = `
 function resetCamera() {}
 const scale=4,width=800,height=600,ctx={
@@ -995,6 +995,158 @@ function tests() {
     assert(dist(escort.prisoner,S.start)<=BEACH_RADIUS);
     console.log('Verified Pearl Isle escort around the shoreline.');
   }
+
+  // Port and tavern use the same berth and gold checks. No UI is needed
+  // for the transaction, and old rosters don't gain a specialist on reload.
+  {
+    start(374994);assert(runSea(isles[0]));
+    S.party.forEach(m=>delete m.role);save();restore();
+    assert.deepEqual(S.party.map(m=>m.role),['captain','sailor','sailor','sailor','sailor']);
+    action('port');action('tab-Crew');
+    const offers=portHTML(here());
+    for(const text of ['Hire sailor for 35 gold','Hire scout for 50 gold','Hire medic for 60 gold',
+      'Normal weapon range','One dressing per inn rest'])assert(offers.includes(text));
+    action('hire-scout');action('hire-medic');action('hire-sailor');
+    assert.equal(S.gold,10);assert.equal(S.party.length,7);
+    assert.deepEqual(S.party.slice(5).map(m=>[m.name,m.role,m.hp,m.gun]),
+      [['Mar','scout',3,false],['Juno','medic',3,false]]);
+    assert(S.party[6].dressing);
+    closeModal();roundTrip();
+    S.gold=200;
+    assert(!recruit('unknown'));assert(recruit());assert.equal(S.party[7].role,'sailor');
+    assert(!recruit('medic'));assert.equal(S.party.length,8);assert.equal(S.gold,165);
+    action('port');action('equip-5');closeModal();
+    assert(runSea(isles[1]));land();
+    selectUnit(5);setHoldFire(true);moveSelection({x:-128,y:-23});
+    assert(S.party[5].route.length&&!S.party[6].route.length);
+    roundTrip();assert(S.party[5].gun&&S.party[5].holdFire&&S.party[5].route.length);
+    embark();roundTrip();land();
+    assert.equal(S.party[5].role,'scout');assert(S.party[5].gun&&!S.party[5].holdFire);
+    assert.equal(S.party[6].role,'medic');assert(S.party[6].dressing);
+    S.party[6].dressing=false;embark();roundTrip();land();
+    assert(!S.party[6].dressing);embark();
+    assert(runSea(isles[0]));action('port');action('rest');closeModal();
+    assert(S.party[6].dressing);assert.equal(S.gold,115);
+  }
+  {
+    start(374994);assert(runSea(isles[1]));land();
+    const m=S.party[1];
+    S.party.forEach(p=>delete p.role);
+    Object.assign(m,{hp:0,target:0,prepared:true,route:[copyPos(S.start)]});
+    save();restore();assert(paused&&!selected.includes(1));
+    assert.equal(S.party[1].role,'sailor');assert(!S.party[1].route.length&&!S.party[1].prepared);
+    assert.equal(S.party[1].target,null);assert.equal(S.party[1].hp,0);
+    roundTrip();
+  }
+  console.log('Verified specialist costs, berths, old rosters, independent orders, equipment, revisits and rest.');
+
+  // On the same Briar Cay patches as the ordinary sight checks, only the
+  // observer changes. The extra range never grants a clear shot or an alert.
+  for(const [y,range] of [[39,84],[42,63]]){
+    const e=scoutAt(3,y),f=e.foes[0],m=lead();
+    Object.assign(f,{x:3,y});m.x=3+range;
+    assert(!inSight(f));
+    m.role='scout';selectUnit(0);
+    assert(inSight(f)&&!inReach(m,f)&&!detects(f,m,PATROL_SIGHT));
+    m.x+=.1;assert(!inSight(f));m.x-=.1;
+    m.hp=0;assert(!inSight(f));m.hp=m.max;
+    assert(!e.bands[0].alert&&!paused);
+    m.x=3+35;assert(!inReach(m,f));
+    m.gun=false;m.x=3+7;assert(!inReach(m,f));
+  }
+  {
+    const e=scoutAt(3,42),m=lead(),site={x:73,y:42,kind:'cache'};
+    e.loot.push(site);
+    discoverShore();assert(!site.seen);
+    m.role='scout';m.hp=0;discoverShore();assert(!site.seen);
+    m.hp=m.max;discoverShore();assert(site.seen&&!site.done);
+    m.hp=0;discoverShore();assert(site.seen&&!site.done);
+  }
+  {
+    start(941768);
+    for(const name of ['Emerald Bay','Turtle Atoll'])assert(runSea(isles.find(i=>i.name===name)));
+    land();const e=currentLand(),r=e.rescue,p=e.loot[r.site],m=S.party[2];
+    Object.assign(m,{role:'scout',x:p.x-74,y:p.y});
+    discoverShore();assert(paused&&r.known&&p.seen&&!canPay(e,r));
+    assert.equal(r.state,'held');assert(!e.bands[r.group].alert);
+    m.x=p.x-60;assert(canPay(e,r));
+  }
+  console.log('Verified scout sight in jungle and clearings, shared discoveries, weapon range and rescue proximity.');
+
+  start(52690);
+  // A downed sailor is a destination, never a living target or a path
+  // shortcut across the channel. The medic keeps their own fire order.
+  {
+    drill(west,east,false);currentLand().foes=[];
+    const m=lead(),patient={...hired(1),...east,hp:0,route:[],cool:0,holdFire:false};
+    S.party.push(patient);incapacitate(patient);action('treat-1');assert(!m.treatment);
+    Object.assign(m,{role:'medic',dressing:true});
+    action('treat-0');assert(!m.treatment);
+    setHoldFire(true);pause();order(east);
+    assert.deepEqual(trace(m,patient,m.route),[BRIDGE]);
+    shoreTick(5);assert.deepEqual(copyPos(m),west);assert.equal(m.treatment.elapsed,0);
+    pause();
+    for(let n=0;n<500&&m.route.length;n++)stepSafely();
+    assert(besidePatient(m,patient)&&m.holdFire&&m.treatment);
+    assert.equal(patient.hp,0);assert(m.dressing);
+    shoreTick(1);assert(m.treatment.elapsed>=1&&m.treatment.elapsed<1.1);
+    pause();const elapsed=m.treatment.elapsed;
+    shoreTick(5);assert.equal(m.treatment.elapsed,elapsed);
+    roundTrip();assert.equal(S.party[0].treatment.elapsed,elapsed);
+    assert.deepEqual(selected,[0]);
+    moveSelection(west);assert(!lead().treatment&&lead().route.length&&lead().dressing);
+    action('treat-1');pause();shoreTick(2.9);assert.equal(S.party[1].hp,0);
+    assert.match($('#orders').innerHTML,/treating Kit/);
+    shoreTick(.11);assert.equal(S.party[1].hp,1);assert(!lead().dressing&&!lead().treatment);
+    assert(lead().holdFire);roundTrip();
+    S.party[1].hp=0;selectUnit(0);action('treat-1');assert(!lead().treatment);
+    pause();shoreTick(4);assert(!S.party[1].hp);
+    findLoot({kind:'spring'});assert(S.party[1].hp===3&&!lead().dressing);
+  }
+  {
+    // Two medics cannot both spend a dressing on one patient. Boarding
+    // cancels the unfinished order, and spring water ends care for free.
+    drill(west,east,false);currentLand().foes=[];
+    const first=lead();
+    Object.assign(first,{role:'medic',dressing:true});
+    const second={...first,x:-109,name:'Bo'};
+    S.party.push({...hired(1),x:-103,y:0,hp:0,route:[],cool:0},second);
+    action('treat-1');selectUnit(2);action('treat-1');
+    assert(first.treatment&&!second.treatment);
+    shoreTick(1);findLoot({kind:'spring'});
+    assert(!first.treatment&&first.dressing&&second.dressing);
+    S.party[1].hp=0;action('treat-1');assert(second.treatment);
+    embark();assert(!second.treatment&&second.dressing&&!S.party[1].hp);
+  }
+  {
+    // Even on the final tick, a clear shot interrupts the treatment.
+    const f=drill(west,east,true),m=lead();
+    Object.assign(m,{role:'medic',dressing:true});
+    S.party.push({...hired(1),x:-103,y:0,hp:0,route:[],cool:0});
+    action('treat-1');shoreTick(1);action('hold');
+    assert(!m.treatment&&m.dressing);
+    action('treat-1');shoreTick(2.95);assert(m.treatment&&m.dressing);
+    f.gun=true;f.cool=0;shoreTick(.1);
+    assert.equal(m.hp,2);assert(!m.treatment&&m.dressing&&!S.party[1].hp);
+    assert.match(notice,/interrupted/);
+    action('treat-1');shoreTick(.1);assert(!m.treatment&&m.dressing); // still reloading
+    action('treat-1');order(f);assert(!m.treatment&&m.target===0);
+    action('treat-1');assert.equal(m.target,null);
+    f.cool=0;m.hp=1;shoreTick(.1);
+    assert(!active&&!m.treatment&&!S.party[1].hp); // last healthy crew member fell
+  }
+  {
+    const f=drill(west,east,true),m=lead();
+    Object.assign(m,{role:'medic',dressing:true,hp:1});
+    S.party.push({...hired(1),x:-103,y:0,hp:0,route:[],cool:0},
+      {...hired(2),x:-117,y:0,route:[],cool:0});
+    action('treat-1');f.gun=true;f.cool=0;stepSafely();
+    assert(!m.hp&&!m.treatment&&m.dressing&&active);
+    assert.deepEqual(selected,[2]);selectUnit(0);assert.deepEqual(selected,[2]);
+    assert(!m.route.length&&!m.prepared&&m.target===null);
+    shoreTick(4);assert(!S.party[1].hp);
+  }
+  console.log('Verified medic routing, interruptions, timed stabilization, saved progress, limits and incapacity.');
 
   // A walkable destination isolated by a completely blocked strip. The
   // generic sea solver returns its best effort, which shore orders must reject.

@@ -38,7 +38,8 @@ The ground under the person being spotted determines how far away they can be se
 
 | Who is being spotted | Open ground or trail | Dense jungle |
 | --- | ---: | ---: |
-| Enemy seen by your crew | 63 | 42 |
+| Enemy seen by a sailor, medic or captain | 63 | 42 |
+| Enemy seen by a scout | 84 | 63 |
 | Sailor seen by an unalerted guard | 41 | 20 |
 
 Pause to see the reach of visible guards. **Gold dots** show where they can spot exposed sailors. Inside the **green dots** they can spot even a concealed sailor. Overlapping patrol boundaries join together. White dashes show your selected crew’s weapon range and red dashes show enemy weapon range.
@@ -46,6 +47,29 @@ Pause to see the reach of visible guards. **Gold dots** show where they can spot
 Seeing an enemy alone starts no fight. Being spotted, ordering a direct attack or choosing to fight in an encounter alerts the band and pauses the game once. **Hold** stops movement. Sailors normally defend against alerted enemies in range. Send a cutlass wielder to the opposite side of an enemy within another sailor’s reach to deal double damage.
 
 Revisiting an island keeps decisions, cleared sites, explored ground and defeated enemies. Existing saves are upgraded when first visiting the expanded shore. A saved landing resumes paused. Coasts visited before river crossings were introduced keep their original geography. New river islands save a single generation attempt number alongside their sites. The game rebuilds the channel and crossings on landing or reload.
+
+### Specialists
+
+Choose **Visit port → Crew**. The captain and crew share eight berths. Each recruit starts with 3 HP and a cutlass. You can buy them a pistol, give individual orders and include them in an ambush.
+
+| Hire | Gold | What to look for |
+| --- | ---: | --- |
+| Sailor | 35 | A blue dot with the usual sight and weapon ranges. |
+| Scout | 50 | A diamond. Spots enemies farther away and reveals sites and cover within 84 units instead of 63. |
+| Medic | 60 | A cross. Carries one dressing to get a fallen crew member back on their feet with 1 HP. |
+
+All conscious crew share sightings. If a scout falls, enemies outside the remaining crew’s sight disappear. Sites stay marked. The extra sight lets you spot a prisoner earlier, but you still have to get close to pay the guards or cut the ropes. Pistol range stays at 34 and cutlass reach at 6.
+
+Select **one medic** and tap the fallen sailor’s gray dot or their highlighted crew button. The medic takes a walkable route, including a bridge or ford if needed. Watch the mint ring fill around the patient during **three seconds** of treatment. Tactical pause and reloading the page freeze progress.
+
+Giving the medic a move, attack or **Hold** order cancels treatment. An alerted enemy within striking distance or with a clear pistol shot can interrupt it, even while reloading. Clear the danger and give the order again. Only a completed treatment uses the dressing. Rest at an inn to refill it. Boarding, revisiting and reloading keep each specialist’s role and supplies.
+
+### Try the specialists at Briar Cay
+
+1. In a fresh profile, start world **374994**. Sail northwest to **Fairwind**. Hire the scout first, then the medic. You should have **10 gold** left.
+2. Sail directly east to **Briar Cay** and go ashore. Select **Mar** (**6**). On the island chart, tap about **28% across and 44% down** near (−128, −23). Watch for a newly marked patrol to the northeast before the guards spot Mar.
+3. To try treatment, select **Kit** (**2**), choose **Hold Fire** and send Kit alone to that patrol at **35% across and 27% down**. Resume after the alert. Once Kit falls, **Board ship** and go ashore again to regroup on the beach.
+4. Select **Juno** (**7**) and tap Kit’s crew button. Try **Hold** to interrupt the ring, then tap Kit again. Pause mid-treatment, reload and resume. Kit should return with **1 HP** and Juno should have **no dressing** until the next inn rest.
 
 ### Clear shots
 
@@ -139,4 +163,4 @@ The static game is in `dist`. It uses ordinary JavaScript, an HTML canvas and on
 
 Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, scouting and alerts, travel to every site and back, bridge and ford routes, pursuit, port jobs, encounter outcomes, tactical orders, physical cover, firing angles, reload timing, coordinated ambushes, enemy retreats and save migration. The tests use small stubs for display and storage and run independently of the browser.
 
-The same suite checks all three rescue approaches at Turtle Atoll, a mid-ford reload, a bridge detour, covering fire, defeat, abandonment and repeat visits. Run `node tools/check-river-chart.cjs` for chart hints and river mouths. The [browser tests](docs/browser-testing.md) include a ransom and extraction on desktop and touch screens.
+The same suite checks all three rescue approaches at Turtle Atoll, a mid-ford reload, a bridge detour, covering fire, defeat, abandonment and repeat visits. It also checks recruitment, scout vision, treatment across a river, interruptions, incapacitation and older rosters. Run `node tools/check-river-chart.cjs` for chart hints and river mouths. The [browser tests](docs/browser-testing.md) include a ransom, extraction and specialist playthrough on desktop and touch screens.

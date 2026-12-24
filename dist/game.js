@@ -5,7 +5,7 @@ let S,isles,active=null,selected=[],paused=false,modal='',tab='Market',lastFocus
 let notice='',until=0,travelTip=true,shoreTip=true,fx=[],portMsg='',selectedPort=null;
 let lastBattleInfo='',lastObjective='',grouping=false;
 const labels=['Sol','Kit','Bo','Nell','Pip','Mar','Juno','Rey','Finn','Lux','Uma','Tess','Ada'];
-const hired=(j,gun=false)=>({name:labels[j],gun,hp:j?3:5,max:j?3:5});
+const hired=(j,gun=false,role=j?'sailor':'captain')=>({name:labels[j],role,gun,hp:j?3:5,max:j?3:5});
 const cargo=()=>S.cargo.reduce((a,b)=>a+b,0);
 const here=()=>isles[S.moor];
 const alive=()=>S.party.filter(p=>p.hp>0);
@@ -19,6 +19,10 @@ function restore(){
   try{
     let raw=localStorage.getItem(storageKey);
     if(raw){S=JSON.parse(raw);isles=world(S.seed);travelTip=!S.visited.length;
+      S.party.forEach((m,j)=>{
+        m.role??=j?'sailor':'captain';
+        if(S.ashore&&!m.hp)clearOrders(m);
+      });
       // A pre-river voyage may have anchored without going ashore.
       S.legacyCoasts??=S.visited.filter(id=>!S.land[id]);
       if(S.ashore){prepareShore(true);selectAll();paused=true;discoverShore()}
@@ -138,14 +142,14 @@ function trade(action,j){
       if(!S.job||S.job.id!==i.id)return;
       S.gold+=S.job.reward;result='Delivered '+S.job.name+' for '+S.job.reward+' gold.';S.job=null;break;
     case 'hire':
-      if(S.gold<35||S.party.length>=8)return;
-      S.party.push(hired(S.party.length));S.gold-=35;result='A sailor joined your crew.';break;
+      result=recruit(j);if(!result)return;
+      break;
     case 'equip':
       if(S.gold<40||S.party[j].gun)return;
       S.gold-=40;S.party[j].gun=true;result=S.party[j].name+' now carries a pistol.';break;
     case 'rest':
-      if(!S.party.some(m=>m.hp<m.max))return;
-      S.gold-=Math.min(10,S.gold);S.day++;S.party.forEach(m=>m.hp=m.max);result='Everyone is healthy after a night in port.';break;
+      if(!S.party.some(needsRest))return;
+      S.gold-=Math.min(10,S.gold);S.day++;healCrew(true);result='Everyone is healthy after a night in port.';break;
     default:return;
   }
   if(!['buy','sell'].includes(action))log(result);
@@ -207,6 +211,7 @@ function land(){
 }
 function embark(lost=false){
   if(!active)return;
+  S.party.forEach(cancelTreatment);
   finishRescue(currentLand(),lost?'defeated':'abandoned');
   if(lost){
     let fee=Math.floor(S.gold*.1);S.gold-=fee;S.party[0].hp=3;
@@ -270,6 +275,12 @@ function openSite(e,l){
 }
 function order(p,multi=false){
   const e=currentLand(),mate=near(p,alive()),foe=near(p,e.foes.filter(inSight)),chest=near(p,e.loot.filter(l=>openSite(e,l)));
+  if(selectedMedic()){
+    const patient=near(p,S.party.filter(m=>!m.hp));
+    if(patient&&dist(patient,p)<4&&(!mate||dist(patient,p)<dist(mate,p))&&(!foe||dist(patient,p)<dist(foe,p))){
+      return orderTreatment(S.party.indexOf(patient));
+    }
+  }
   if(chest&&dist(p,chest)<5&&chest.deferred&&alive().some(m=>dist(m,chest)<9)){
     beginEncounter(e,chest);return;
   }
@@ -291,17 +302,20 @@ function moveSelection(p,foe=null){
   selected.forEach((id,j)=>{
     let m=S.party[id];if(m.hp<=0)return;
     if(attack&&m.holdFire){
+      cancelTreatment(m);
       // Replace a pursuit, but keep a manual move or Hold in force.
       if(m.target!=null&&!m.prepared)m.route=[];
       m.target=e.foes.indexOf(foe);m.prepared=true;return;
     }
     if(attack&&m.gun){
+      cancelTreatment(m);
       m.target=e.foes.indexOf(foe);m.holding=false;m.prepared=false;engage=true;
       pursue(m,foe,true);return;
     }
     let path=landRoute(m,attack?foe:formation(p,j,selected.length));
     if(!path.length&&!attack&&j)path=landRoute(m,landPoint(active,copyPos(p)));
     if(!path.length){notify('No clear path there.',1.8);return}
+    cancelTreatment(m);
     if(attack||!m.holdFire||!m.prepared){
       m.target=attack?e.foes.indexOf(foe):null;m.prepared=false;
     }
@@ -315,8 +329,8 @@ function findLoot(l){
   l.done=true;S.treasure++;
   let msg;
   if(l.kind==='spring'){
-    S.party.forEach(m=>m.hp=m.max);msg='Fresh spring! All crew healed.';
-  }else if(l.kind==='castaway'&&S.party.length<8){
+    healCrew();msg='Fresh spring! All crew healed.';
+  }else if(l.kind==='castaway'&&S.party.length<BERTHS){
     let m=hired(S.party.length);S.party.push({...m,x:l.x,y:l.y,cool:0,route:[],target:null,holdFire:false});msg=m.name+' joined your crew!';
   }else if(l.kind==='cargo'&&cargo()<capacity){
     let count=Math.min(capacity-cargo(),3);S.cargo[l.good]+=count;msg='Recovered '+count+' '+goods[l.good].toLowerCase()+'.';
@@ -351,6 +365,11 @@ function shoreTick(dt){
       if(!m.prepared)m.route=[];
       m.target=null;m.prepared=false;focus=null;
     }
+    if(m.treatment){
+      if(besidePatient(m,S.party[m.treatment.patient]))m.route=[];
+      else walkShore(m,dt*19*shorePace(m));
+      return;
+    }
     if(!bad&&m.holdFire){
       walkShore(m,dt*19*shorePace(m));
       return;
@@ -377,9 +396,8 @@ function shoreTick(dt){
       if(bad&&m.gun&&target.hp&&target.gun)seekCover(m,target);
       if(!target.hp&&!bad)victory(e,target.group);
       if(!target.hp&&bad&&target!==prisoner){
-        selected=selected.filter(j=>S.party[j].hp>0);
-        if(!selected.length)selectAll();
-        notify(target.name+' is down. Rest at a port to recover.');
+        incapacitate(target);
+        notify(target.name+' is down. '+(S.party.some(canTreat)?'Select a medic, then tap the fallen sailor.':'Rest at a port to recover.'));
       }
       updateHUD();
     }
@@ -387,6 +405,7 @@ function shoreTick(dt){
   for(const m of pals)act(m,visible,false);
   if(prisoner)followGuide(e.rescue,dt);
   for(const m of hostile)act(m,targets,true);
+  for(const m of pals)if(m.treatment)updateTreatment(m,hostile,dt);
   // Keep stationary fighters individually selectable even in a melee.
   const fighters=[...pals,...foes];
   for(let j=1;j<fighters.length;j++)for(let k=0;k<j;k++){
@@ -397,7 +416,7 @@ function shoreTick(dt){
     for(const unit of [a,b]){
       const f=unit===a?push:-push;
       const x=unit.x+dx*f,y=unit.y+dy*f;
-      if(!unit.holding&&!unit.route.length&&shoreWalkable(active,x,y,1)&&shoreClear(active,unit,{x,y})){
+      if(!unit.holding&&!unit.treatment&&!unit.route.length&&shoreWalkable(active,x,y,1)&&shoreClear(active,unit,{x,y})){
         unit.x=x;unit.y=y;
       }
     }
@@ -453,14 +472,21 @@ function updateHUD(){
   $('[data-do=chart]').title=active?'Island map (M)':'Sea chart (M)';
   $('[data-do=chart]').ariaLabel=active?'Island map':'Sea chart';
   if(active){
-    const members=S.party.map((m,j)=>button('select-'+j,
-      '<span><i style="--c:'+(j?'#53d4ff':'#ffce42')+'"></i>'+ico(m.gun?'gun':'sword')+'</span><div class="hp"><b style="width:'+100*m.hp/m.max+'%"></b></div>',
-      'unit'+(selected.includes(j)?' selected':'')+(m.holdFire?' silent':''),!m.hp,
-      (j?'':'Captain ')+m.name+' • '+m.hp+' HP • '+(m.gun?'Pistol':'Cutlass')+(m.holdFire?' • Holding fire':''))).join('');
+    const medic=selectedMedic();
+    const members=S.party.map((m,j)=>{
+      const patient=!m.hp&&medic&&!S.party.some(u=>u.treatment?.patient===j);
+      return button((patient?'treat-':'select-')+j,
+        '<span><i style="--c:'+(j?'#53d4ff':'#ffce42')+'"></i>'+ico(m.gun?'gun':'sword')+'</span>'+roleBadge(m.role)+
+        '<div class="hp"><b style="width:'+100*m.hp/m.max+'%"></b></div>',
+        'unit'+(selected.includes(j)?' selected':'')+(m.holdFire?' silent':'')+(patient?' patient':'')+(m.treatment?' treating':''),!m.hp&&!patient,
+        (patient?'Treat ':'')+(j?'':'Captain ')+m.name+specialty(m)+' • '+m.hp+' HP • '+(m.gun?'Pistol':'Cutlass')+
+        (m.holdFire?' • Holding fire':'')+(m.treatment?' • Treating '+S.party[m.treatment.patient].name:''));
+    }).join('');
     const held=selected.filter(j=>S.party[j].holdFire).length;
     lastBattleInfo=battleInfo();
     lastObjective=rescueHUD(currentLand());
-    controls=lastObjective+(lastBattleInfo||(shoreTip?'<div class="legend">Speed • Tan trails 125% · Open 100% · Dark jungle 70%</div>':''))+
+    const care=treatmentHUD(medic);
+    controls=lastObjective+care+(lastBattleInfo||(shoreTip&&!care?'<div class="legend">Speed • Tan trails 125% · Open 100% · Dark jungle 70%</div>':''))+
       '<div class="bar plank"><div class="squad">'+button('all','All',selected.length===alive().length?'gold':'soft',false,'Select all crew')+
       button('group','+',grouping?'gold':'soft',false,grouping?'Finish group selection':'Add or remove sailors')+members+'</div>'+
       '<div class="commands">'+button('hold','Hold','soft',false,'Hold position (H)')+
@@ -501,14 +527,14 @@ function portHTML(i){
       row(['Unload a spice ship','Mend fishing nets','Repair a pier','Stack timber'][i.id%4],S.chores[i.id]===S.day?'Come back tomorrow.':'One day of work earns 14 gold.',button('work','Work','gold',S.chores[i.id]===S.day));
   }
   if(tab==='Crew'){
-    content=row('Rest at the inn','Restore everyone’s health in one day.',button('rest','Rest '+Math.min(10,S.gold),'gold',S.party.every(m=>m.hp===m.max)))+
-      row('Hire a sailor',S.party.length+' of 8 berths filled',button('hire','Hire 35','gold',S.gold<35||S.party.length>=8))+crewHTML(true);
+    content=row('Rest at the inn','Restore health and dressings in one day.',button('rest','Rest '+Math.min(10,S.gold),'gold',!S.party.some(needsRest)))+
+      recruitmentHTML()+'<h2>Your crew</h2>'+crewHTML(true);
   }
   return summary+'<div class="tabs">'+['Market','Jobs','Crew'].map(t=>button('tab-'+t,t,'tab'+(tab===t?' selected':''))).join('')+'</div>'+content+
     '<div id="outcome" role="status">'+portMsg+'</div>';
 }
 function crewHTML(port=false){
-  return S.party.map((m,j)=>row((j?'':'Captain ')+m.name,m.hp+'/'+m.max+' health • '+(m.gun?'Pistol':'Cutlass'),port&&!m.gun?button('equip-'+j,'Pistol 40','soft',S.gold<40):'',m.gun?'gun':'sword')).join('');
+  return S.party.map((m,j)=>row(roleBadge(m.role)+(j?'':'Captain ')+m.name+specialty(m),m.hp+'/'+m.max+' health • '+(m.gun?'Pistol':'Cutlass'),port&&!m.gun?button('equip-'+j,'Pistol 40','soft',S.gold<40):'',m.gun?'gun':'sword')).join('');
 }
 function journal(){
   return '<div class="summary">'+ico('coin')+'<span>'+S.gold+' gold</span>'+ico('anchor')+S.visited.length+'/'+isles.length+' visited</div>'+
@@ -520,6 +546,8 @@ function guide(){
   return '<h2>At sea</h2><p>Click water to sail or an island to drop anchor. Click a tiny palm sandbar to search for flotsam. Drag to look around. The compass centers your ship. Use the chart to plot longer routes.</p>'+
     '<h2>Build your fortune</h2><p>Anchor symbols mark ports. Buy local specialties and sell them where demand is high. Jobs pay for deliveries and dock work. A day passes after a long crossing, shore visit or night at the inn.</p>'+
     '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow tan trails to ? encounters and X finds. Tap each bend to stay on the trail or cut across the dark jungle. Trails boost walking speed by 25% and dense jungle slows it by 30% for both sides. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
+    '<h2>Specialists</h2><p>Visit port and open Crew. A scout (diamond) spots foes and sites sooner, even in jungle. Weapon range stays the same.</p>'+
+    '<p>Select one medic (cross), then tap a fallen sailor or their crew button. The medic walks over and needs '+TREAT_SECONDS+' seconds to restore 1 HP. Moving, attacking, Hold or an alerted foe in striking range interrupts care. Rest at an inn to refill each medic’s single dressing.</p>'+
     '<h2>River crossings</h2><p>Deep water blocks movement. Tap the wooden bridge for normal speed or look for pale water and stones. A ford slows both sides to half speed. Both crossings leave you exposed. Scout for guards from the leaves, then tap the far bank beyond your chosen crossing.</p>'+
     '<h2>Rescue at the outpost</h2><p>Reach the pink prisoner unseen, pay nearby guards or defeat them. The prisoner follows the sailor who frees them. Protect them on the way back to the white landing. To beach sends your selection there. Bring the prisoner and a living sailor back for '+RESCUE_REWARD+' gold. Boarding early ends the escort.</p>'+
     '<h2>Scouting</h2><p>Send one sailor ahead and use Hold to watch. The crew shares sightings. A leaf marks a sailor in dense jungle. Pause to see how far guards can spot you. Gold dots mark their reach on open ground and trails. Inside the green dotted line they can spot you even in jungle. Your crew waits until spotted or ordered to attack.</p>'+
@@ -605,6 +633,7 @@ function action(cmd,shift){
     case 'all':selectAll();resetCamera(false);updateHUD();break;
     case 'group':grouping=!grouping;notify(grouping?'Tap sailors to add or remove • + to finish':'Group selected',2);break;
     case 'select':selectUnit(j,shift||grouping);resetCamera(false);break;
+    case 'treat':orderTreatment(j);break;
     case 'hold':holdPosition();break;
     case 'holdfire':setHoldFire(true);break;
     case 'openfire':setHoldFire(false);break;
@@ -617,7 +646,7 @@ function action(cmd,shift){
       if(s&&!/^[0-9]{1,9}$/.test(s)){$('#seed').setCustomValidity('Use up to nine digits.');$('#seed').reportValidity();break}
       start(s?Number(s):int(Math.random,100000,999999));resetWorld();resetCamera();closeModal();save();break;
     }
-    default:if(modal==='port')trade(a,j);
+    default:if(modal==='port')trade(a,a==='hire'?k:j);
   }
 }
 document.addEventListener('click',e=>{
