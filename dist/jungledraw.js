@@ -33,6 +33,55 @@ function landmark(c,p){
     }
   }
 }
+// Paint into the cached shore image shared by the main view and both maps.
+// Draw water last so a palm crown cannot hide the edge of a crossing.
+function drawRiver(c,i){
+  const {point,row,limit,bridge,ford,vertical}=i.river,r=random(i.seed+971);
+  for(let t=-limit;t<=limit;t++){
+    const {lo,hi}=row(t);
+    for(let u=lo-2;u<=hi+2;u++){
+      const {x,y}=point(u,t),d=i.z(x,y),k=i.terrain(x,y);
+      if(d<0||k===BRIDGE)continue;
+      const edge=Math.min(u-lo,hi-u),n=r();
+      if(edge<0){
+        if(k!==TRAIL&&d>2)box(c,edge===-1?'#795033':n<.3?'#dca95e':'#f6d47c',x,y);
+      }else if(k===FORD){
+        box(c,edge<2?'#b4e6b5':n<.12?'#aaf4d3':'#63d7cb',x,y);
+      }else{
+        const col=edge===0?'#99f3dc':edge===1?'#33c7cb':edge<4?'#159fcb':'#137bb7';
+        box(c,n<.035?'#67ddeb':col,x,y);
+        if(n>.965&&edge>2)box(c,'#81eaf3',x-2,y,3);
+      }
+    }
+  }
+  for(let t=ford.t-7;t<=ford.t+7;t+=6){
+    const {lo,hi}=row(t);
+    for(let u=lo+3;u<=hi-2;u+=6){
+      const {x,y}=point(u,t+int(r,-1,1));
+      box(c,'#edfff1',x-3,y+1,7);box(c,'#2ea4ad',x-2,y,5,2);
+      box(c,'#81765c',x-1,y-1,3,2);box(c,'#ffe7a9',x-1,y-1,2);
+    }
+  }
+  const {lo,hi,t,half}=bridge;
+  c.save();
+  if(!vertical)c.transform(0,1,1,0,0,0);
+  box(c,'#442e29',lo,t-half,hi-lo+1,2*half+1);
+  for(let x=lo+1;x<hi;x+=4){
+    const w=Math.min(3,hi-x);
+    box(c,pick(r,['#c37741','#d38745','#b46a38']),x,t-half+1,w,2*half-1);
+    box(c,'#ffcb78',x,t-half+1,1,2*half-1);
+    for(const dy of [-3,3])box(c,'#6d4030',x+1,t+dy);
+  }
+  for(const y of [t-half,t+half]){
+    box(c,'#613426',lo,y-1,hi-lo+1,2);
+    box(c,'#eda554',lo,y-1,hi-lo+1);
+    for(const x of [lo,Math.round((hi+lo)/2),hi]){
+      box(c,'#402923',x-1,y-2,3,4);box(c,'#995030',x,y-1,2,2);
+      box(c,'#ffcc7b',x-1,y-2,3);
+    }
+  }
+  c.restore();
+}
 function rainforest(i,e){
   const {w,h,seed,z,terrain}=i,cvs=paper(2*w+1,2*h+1),c=cvs.getContext('2d');
   c.translate(w,h);
@@ -74,7 +123,7 @@ function rainforest(i,e){
       place(v,()=>{oval(c,'#c9efcb',u,v+1,5,2);rock(c,u,v-1,int(r,2,4),int(r,2,5))});
       continue;
     }
-    if(d<4||k===TRAIL)continue;
+    if(d<4||k===TRAIL||k>=DEEP)continue;
     if(k===GROUND){
       if(r()<.24&&d>10)box(c,'#bed552',u,v,2,1);
       continue;
@@ -105,10 +154,20 @@ function rainforest(i,e){
     bush(c,x-7,y+1,4,r,leafColors[2]);
   });
   objects.sort((a,b)=>a.y-b.y).forEach(o=>o.draw());
+  if(i.river)drawRiver(c,i);
   i.shade=paper(cvs.width,cvs.height);
   const a=i.shade.getContext('2d');
   a.drawImage(cvs,0,0);a.globalCompositeOperation='source-in';
   box(a,'#082d35a3',0,0,cvs.width,cvs.height);
+  // A translucent wash alone would show both crossings through the fog.
+  if(i.river){
+    a.globalCompositeOperation='source-over';
+    for(let y=-marginY;y<=marginY;y++)for(let x=-marginX;x<=marginX;x++){
+      const d=z(x,y);
+      if(d>=0)box(a,d<5?'#58664b':noise(x/18,y/17,seed)>0?'#174b3b':'#123f39',x+w,y+h);
+    }
+    i.exploredPath=new Path2D();
+  }
   a.globalCompositeOperation='destination-out';i.painted=0;i.paintedSites=new Set();
   i.brush=paper(161);const b=i.brush.getContext('2d');
   const g=b.createRadialGradient(80,80,40,80,80,80);
@@ -127,6 +186,10 @@ function drawForest(){
   while(i.painted<e.explored.length){
     const [x,y]=e.explored[i.painted++].split(',').map(Number);
     a.drawImage(i.brush,i.w+x*10-80,i.h+y*10-80);
+    if(i.river){
+      i.exploredPath.moveTo(x*10+LANDMARK_SIGHT,y*10);
+      i.exploredPath.arc(x*10,y*10,LANDMARK_SIGHT,0,TAU);
+    }
   }
   stamp(i.img,i.x-i.w,i.y-i.h);
   stamp(i.shade,i.x-i.w,i.y-i.h);

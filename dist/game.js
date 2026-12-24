@@ -11,7 +11,7 @@ const here=()=>isles[S.moor];
 const alive=()=>S.party.filter(p=>p.hp>0);
 function start(seed){
   S={seed,ship:{x:0,y:0,route:[],dir:1},day:1,clock:0,gold:120,party:[hired(0,true),hired(1),hired(2,true),hired(3),hired(4)],cargo:[0,0,0,0],
-    moor:null,goal:null,shoal:null,scouted:[],seen:[0,1,2,3],visited:[],land:{},job:null,log:[],chores:{},treasure:0,wins:0,ashore:false};
+    moor:null,goal:null,shoal:null,scouted:[],seen:[0,1,2,3],visited:[],legacyCoasts:[],land:{},job:null,log:[],chores:{},treasure:0,wins:0,ashore:false};
   isles=world(seed);active=null;paused=false;selected=[];fx=[];travelTip=true;shoreTip=true;notice='';
   log('Set sail on the Saltwind with 120 gold and four sailors.');
 }
@@ -19,6 +19,8 @@ function restore(){
   try{
     let raw=localStorage.getItem(storageKey);
     if(raw){S=JSON.parse(raw);isles=world(S.seed);travelTip=!S.visited.length;
+      // A pre-river voyage may have anchored without going ashore.
+      S.legacyCoasts??=S.visited.filter(id=>!S.land[id]);
       if(S.ashore){prepareShore(true);selectAll();paused=true;discoverShore()}
       return;
     }
@@ -149,18 +151,32 @@ function trade(action,j){
   if(!['buy','sell'].includes(action))log(result);
   save();portMsg=result;show('port');updateHUD();
 }
+function shoreWalkable(i,x,y,level=.4){
+  return i.z(x,y)>=level&&i.river?.tile(x,y)!==DEEP;
+}
+// Check the entire sweep, including smoothing, steering and separation steps.
+function shoreClear(i,a,b,closed){
+  if(i.river&&!i.river.clear(a,b,closed))return false;
+  const n=Math.max(1,Math.ceil(dist(a,b)/.8));
+  for(let k=1;k<=n;k++){
+    if(i.z(a.x+(b.x-a.x)*k/n,a.y+(b.y-a.y)*k/n)<.4)return false;
+  }
+  return true;
+}
 function landPoint(i,p,level=2){
-  if(i.z(p.x,p.y)>=level)return p;
+  if(shoreWalkable(i,p.x,p.y,level))return p;
   for(let r=1;r<i.w*2;r+=1){
     for(let k=0;k<12;k++){
       let a=k*TAU/12,x=p.x+Math.sin(a)*r,y=p.y+Math.cos(a)*r;
-      if(i.z(x,y)>=level)return {x,y};
+      if(shoreWalkable(i,x,y,level))return {x,y};
     }
   }
-  return {x:0,y:0};
+  return i.river?copyPos(currentLand().beach):{x:0,y:0};
 }
 function freeSpot(i,point,others,gap){
-  const valid=p=>i.z(p.x,p.y)>=1.2&&others.every(o=>dist(o,p)>=gap);
+  if(!shoreWalkable(i,point.x,point.y,1.2))point=landPoint(i,point);
+  const valid=p=>shoreWalkable(i,p.x,p.y,1.2)&&others.every(o=>dist(o,p)>=gap)
+    &&(!i.river||shoreClear(i,point,p));
   if(valid(point))return point;
   for(let radius=1;radius<35;radius+=1){
     for(let a=0;a<TAU;a+=TAU/24){
@@ -176,7 +192,8 @@ function land(){
   S.ashore=true;shoreTip=true;travelTip=false;paused=false;
   const i=active,e=currentLand();
   let start=copyPos(e.beach);
-  const unsafe=()=>e.foes.some(u=>u.hp&&dist(u,start)<51);
+  const unsafe=()=>e.foes.some(u=>u.hp&&dist(u,start)<PATROL_SIGHT.open+10)
+    ||(i.river&&(!i.river.dry(start,12)||!landRoute(start,e.beach).length));
   for(let k=0;k<32&&unsafe();k++)start=landPoint(i,i.edge(k*TAU/32,13),13);
   for(const band of e.bands)if(!band.won)band.alert=false;
   for(const f of e.foes)f.route=[];
@@ -199,6 +216,15 @@ function embark(lost=false){
 function formation(p,k,count){
   if(count===1||k===0)return landPoint(active,{x:p.x,y:p.y});
   const a=(k-1)*TAU/(count-1),r=count>6?10:7.5;
+  if(active.river){
+    const center=landPoint(active,copyPos(p));
+    // Keep the formation on the selected bank, or inside a narrow crossing.
+    for(let d=r;d>=4;d-=1){
+      const q={x:center.x+Math.cos(a)*d,y:center.y+Math.sin(a)*d};
+      if(shoreWalkable(active,q.x,q.y,2)&&shoreClear(active,center,q))return q;
+    }
+    return center;
+  }
   return landPoint(active,{x:p.x+Math.cos(a)*r,y:p.y+Math.sin(a)*r});
 }
 function selectAll(){selected=S.party.map((m,j)=>j).filter(j=>S.party[j].hp>0)}
@@ -209,8 +235,33 @@ function selectUnit(j,multi=false){
   else selected.push(j);
   updateHUD();
 }
-function landRoute(unit,p){
-  return route(unit,p,(x,y)=>active.z(x,y)>=.4,{x:active.w,y:active.h},2);
+function landRoute(unit,p,closed){
+  const i=active,ok=(x,y)=>shoreWalkable(i,x,y);
+  if(!ok(unit.x,unit.y)||!ok(p.x,p.y))return [];
+  const clear=i.river?(a,b)=>shoreClear(i,a,b,closed):null;
+  if(clear&&(!clear(unit,unit)||!clear(p,p)))return [];
+  // route() can stop at its closest cell. Never issue that partial order.
+  for(const step of i.river?[4,2,1]:[2,1]){
+    const path=route(unit,p,ok,{x:i.w,y:i.h},step,clear);
+    if(path.length&&dist(path.at(-1),p)===0)return path;
+  }
+  return [];
+}
+function validWaypoints(unit){
+  let a=unit;
+  for(const b of unit.route){
+    if(!shoreClear(active,a,b))return false;
+    a=b;
+  }
+  return true;
+}
+function walkShore(unit,step){
+  if(!unit.route.length)return;
+  // A pursuit or a restored order may point at a stale waypoint.
+  if(active.river&&!shoreClear(active,unit,unit.route[0])){
+    unit.route=landRoute(unit,unit.route.at(-1));
+  }
+  walk(unit,step);
 }
 function order(p,multi=false){
   const e=S.land[active.id],mate=near(p,alive()),foe=near(p,e.foes.filter(inSight)),chest=near(p,e.loot.filter(l=>l.seen&&!l.done));
@@ -224,11 +275,15 @@ function order(p,multi=false){
   if(attack)p=foe;
   else if(chest&&dist(chest,p)<8){p=chest;chest.deferred=false}
   else if(active.z(p.x,p.y)<-4){notify('Choose a spot on the island.');return}
+  else if(active.river?.tile(p.x,p.y)===DEEP){notify('Deep water • Find a bridge or ford.',1.8);return}
   shoreTip=false;
   selected.forEach((id,j)=>{
     let m=S.party[id];if(m.hp<=0)return;
+    let path=landRoute(m,attack?foe:formation(p,j,selected.length));
+    if(!path.length&&!attack&&j)path=landRoute(m,landPoint(active,copyPos(p)));
+    if(!path.length){notify('No clear path there.',1.8);return}
     m.target=attack?e.foes.indexOf(foe):null;
-    m.route=landRoute(m,attack?foe:formation(p,j,selected.length));m.pathAge=0;
+    m.route=path;m.pathAge=0;
   });
   if(attack)alertBand(foe.group);
   resetCamera(false);save();updateHUD();
@@ -267,7 +322,7 @@ function shoreTick(dt){
       if(canHit)m.route=[];
       else if(!m.route.length||m.pathAge>.48){m.route=landRoute(m,target);m.pathAge=0}
     }
-    if(!bad||target)walk(m,dt*(bad?8:19)*shorePace(m));
+    if(!bad||target)walkShore(m,dt*(bad?8:19)*shorePace(m));
     if(canHit&&!m.cool){
       m.cool=m.gun?(bad?2.45:1.55):(bad?1.8:1.03);
       const covered=bad&&m.gun&&sheltered(target);
@@ -296,7 +351,10 @@ function shoreTick(dt){
     const push=Math.min((4.8-d)*.5,dt*12);
     for(const unit of [a,b]){
       const f=unit===a?push:-push;
-      if(unit.route.length===0&&active.z(unit.x+dx*f,unit.y+dy*f)>1){unit.x+=dx*f;unit.y+=dy*f}
+      const x=unit.x+dx*f,y=unit.y+dy*f;
+      if(!unit.route.length&&shoreWalkable(active,x,y,1)&&shoreClear(active,unit,{x,y})){
+        unit.x=x;unit.y=y;
+      }
     }
   }
   if(!alive().length){embark(true);return}
@@ -400,6 +458,7 @@ function guide(){
   return '<h2>At sea</h2><p>Click water to sail or an island to drop anchor. Click a tiny palm sandbar to search for flotsam. Drag to look around. The compass centers your ship. Use the chart to plot longer routes.</p>'+
     '<h2>Build your fortune</h2><p>Anchor symbols mark ports. Buy local specialties and sell them where demand is high. Jobs pay for deliveries and dock work. A day passes after a long crossing, shore visit or night at the inn.</p>'+
     '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow tan trails to ? encounters and X finds. Tap each bend to stay on the trail or cut across the dark jungle. Trails boost walking speed by 25% and dense jungle slows it by 30% for both sides. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
+    '<h2>River crossings</h2><p>Deep water blocks movement. Tap the wooden bridge for normal speed or look for pale water and stones. A ford slows both sides to half speed. Both crossings leave you exposed. Scout for guards from the leaves, then tap the far bank beyond your chosen crossing.</p>'+
     '<h2>Scouting</h2><p>Send one sailor ahead and use Hold to watch. The crew shares sightings. A leaf marks a sailor in dense jungle. Pause to see how far guards can spot you. Gold dots mark their reach on open ground and trails. Inside the green dotted line they can spot you even in jungle. Your crew waits until spotted or ordered to attack.</p>'+
     '<p>Tap a visible enemy to attack and pursue. Each new band pauses the fight once. White dashes show your weapon range and red dashes show enemy range. Position sailors in a shield circle to block every other incoming shot. Hold stops the selected crew so they defend in place. Attack with a cutlass while a second sailor covers the far side to deal double damage. Wounded sailors recover at an inn. Losing the whole party costs 10% of your gold.</p>'+
     '<h2>Controls</h2><p>Space pauses time so you can issue orders ashore. Use 1–8 to select a sailor, Shift to group them, A for all, H to hold, M for the chart, L for the log and Esc to close.</p><div class="line">'+button('close','Back to voyage','gold')+'</div>';

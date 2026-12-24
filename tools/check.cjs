@@ -10,7 +10,7 @@ function querySelector(key) {
   return controls.get(key);
 }
 const documentStub = {body: querySelector('body'), querySelector, addEventListener() {}};
-const game = ['world','game','jungle'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
+const game = ['world','game','jungle','rivers'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 const suite = `
 function resetCamera() {}
 ` + tests.toString() + '\ntests();';
@@ -20,6 +20,63 @@ new Function("document", "window", "localStorage", "assert", game + '\n' + suite
 
 function tests() {
   let islands=0,worldCount=0,sailFailure=0,lootFailure=0,shipOverlap=0,colonies=0,noLanding=0;
+  let eligible=0,rivers=0,guarded=0,fallbacks=0,geographyFailures=0;
+  // Independently sample the actual smoothed waypoints, including the last
+  // segment, so an incomplete route or a corner cut can't pass as arrival.
+  function trace(a,b,path=landRoute(a,b)){
+    assert(path.length&&dist(path.at(-1),b)===0,'partial route');
+    const crossed=new Set();
+    for(const end of path){
+      const n=Math.max(1,Math.ceil(dist(a,end)*5));
+      for(let j=0;j<=n;j++){
+        const x=a.x+(end.x-a.x)*j/n,y=a.y+(end.y-a.y)*j/n;
+        assert(active.z(x,y)>=0,'off shore');
+        const kind=active.terrain(x,y);
+        assert.notEqual(kind,DEEP,'cut across deep water');
+        if(kind===FORD||kind===BRIDGE)crossed.add(kind);
+      }
+      a=end;
+    }
+    return [...crossed];
+  }
+  function survey(e,spawn){
+    const r=active.river;
+    if(riverEligible(active)){
+      eligible++;
+      if(!r&&random(active.seed+1002)()<RIVER.chance)fallbacks++;
+    }else assert(!r);
+    const sites=[...e.loot,...e.cover];
+    if(r){
+      rivers++;
+      assert(Number.isInteger(e.river));
+      assert(r.bridge&&r.ford&&dist(r.bridge,r.ford)>=RIVER.spacing);
+      assert(r.dry(e.beach,28)&&e.loot.every(l=>r.dry(l,16)));
+      for(const [crossing,kind,closed] of [[r.bridge,BRIDGE,FORD],[r.ford,FORD,BRIDGE]]){
+        assert.equal(active.terrain(crossing.x,crossing.y),kind);
+        assert(!concealed(crossing));
+        assert.deepEqual(trace(crossing.near,crossing.far),[kind]);
+        assert.deepEqual(trace(crossing.far,crossing.near),[kind]);
+        for(const [a,b] of [[spawn,r.goal],[r.goal,spawn]]){
+          assert.deepEqual(trace(a,b,landRoute(a,b,closed)),[kind]);
+        }
+        sites.push(crossing);
+      }
+      const watch=e.bands.findIndex(b=>b.name==='Bridge watch');
+      if(watch>=0){
+        guarded++;
+        assert(e.foes.filter(f=>f.group===watch).every(f=>dist(f,r.ford)>PATROL_SIGHT.open));
+        assert.deepEqual(trace(spawn,r.ford),[FORD]);
+      }
+      for(const p of [...S.party,...e.foes]){
+        assert(shoreWalkable(active,p.x,p.y));
+        assert(!S.party.includes(p)||e.foes.every(f=>!detects(f,p,PATROL_SIGHT)));
+      }
+    }
+    for(const site of sites){
+      trace(spawn,site);
+      trace(site,spawn);
+    }
+  }
   function runSea(i){
     sail(null,i);
     for(let k=0;k<2000&&S.ship.route.length;k++)sailTick(1/30);
@@ -61,6 +118,9 @@ function tests() {
       islands++;if(i.town)colonies++;
       if(!runSea(i))continue;
       land();const e=S.land[i.id],spawn=S.start;
+      try{survey(e,spawn)}catch(error){
+        geographyFailures++;console.error('Geography',S.seed,i.name,error.message);
+      }
       assert(active.rx===3*i.rx&&active.ry===3*i.ry);
       if(e.foes.some(u=>dist(u,spawn)<41))noLanding++;
       assert(e.loot.some(l=>l.kind==='camp'&&l.seen));
@@ -78,6 +138,9 @@ function tests() {
     }
   }
   console.log({worldCount,islands,colonies,sailFailure,lootFailure,shipOverlap,noLanding});
+  console.log({eligible,rivers,guarded,fallbacks,geographyFailures});
+  assert.equal(geographyFailures,0);
+  assert(guarded>0&&guarded<rivers&&rivers>=eligible*.3&&rivers<=eligible*.5);
   let written="";
   localStorage.getItem=()=>written;
   localStorage.setItem=(key,val)=>written=val;
@@ -305,6 +368,138 @@ function tests() {
   roundTrip();assert(currentLand().bands[0].alert);
   console.log('Verified cover, flanking, hold and a live combat save.');
   console.log('Resume at sea, port, in combat, and after return passed.');
+  // Sail directly from the start. No campaign state or patrols are moved
+  // for this playthrough, including the trip home after a mid-ford reload.
+  function driftwood(){
+    start(52690);assert(runSea(isles[1]));land();
+    assert.equal(active.name,'Driftwood Atoll');
+    assert.equal(currentLand().bands.at(-1).name,'Bridge watch');
+  }
+  driftwood();
+  const firstRiver=active.river,firstTerrain=active.terrain;
+  function sameRiver(){
+    assert.notEqual(active.river,firstRiver);
+    for(const key of ['bridge','ford'])assert.deepEqual(active.river[key],firstRiver[key]);
+    for(let y=-active.h;y<=active.h;y++)for(let x=-active.w;x<=active.w;x++){
+      assert.equal(active.terrain(x,y),firstTerrain(x,y));
+    }
+  }
+  driftwood();sameRiver();
+  const freshRiver=JSON.stringify(S);
+  function stepSafely(){
+    const units=[...alive(),...currentLand().foes],before=units.map(copyPos);
+    shoreTick(1/30);
+    units.forEach((unit,j)=>{
+      assert(dist(before[j],unit)<1.3,'jumped a bank');
+      assert(active.river.clear(before[j],unit));
+      assert.notEqual(active.terrain(unit.x,unit.y),DEEP);
+    });
+  }
+  function finishMove(){
+    for(let n=0;n<1500&&!paused&&!modal&&alive().some(m=>m.route.length);n++)stepSafely();
+    assert(!paused&&currentLand().bands.every(b=>!b.alert));
+    assert(modal||alive().every(m=>!m.route.length));
+  }
+  const go=p=>{order(p);finishMove()};
+  assert(!currentLand().foes.some(inSight));
+  selectUnit(2);go(currentLand().loot[1]);chooseEvent('coins');
+  go({x:-108,y:11});
+  assert(concealed(lead())&&currentLand().foes.some(inSight));
+  assert(S.party.every((m,j)=>j===2||dist(m,S.start)<10));
+  holdPosition();go({x:-114,y:-59});
+  assert(!currentLand().foes.some(inSight));
+  selectAll();go({x:-107,y:-73});
+  order({x:-64,y:-73});
+  for(const m of alive())assert.deepEqual(trace(m,m.route.at(-1),m.route),[FORD]);
+  const orders=JSON.stringify(S.party);
+  order({x:-80,y:-35});assert.match(notice,/Deep water/);assert.equal(JSON.stringify(S.party),orders);
+  for(let n=0;n<150&&shorePace(lead())!==.5;n++)stepSafely();
+  assert.equal(shorePace(lead()),.5);
+  assert(!concealed(lead())&&lead().route.length);
+  roundTrip();sameRiver();assert(written.length<15000&&!written.includes('"terrain"'));
+  pause();finishMove();assert(alive().every(m=>m.x>-78));
+  go(currentLand().loot[3]);assert.equal(modal,'encounter');chooseEvent('peace');
+  assert(currentLand().loot[3].done);
+  roundTrip();pause();go({x:-66,y:-73});go({x:-110,y:-73});
+  assert(alive().every(m=>m.x<-98));
+  embark();land();sameRiver();assert(currentLand().loot[3].done);
+  console.log('Driftwood Atoll • scouted guards, crossed at the ford, reloaded and returned.');
+
+  // Isolate each steering system on the same real river.
+  function drill(start,end,alert){
+    S=JSON.parse(freshRiver);prepareShore(true);paused=false;fx=[];
+    const land=currentLand();
+    land.loot.forEach(l=>l.done=true);
+    land.bands=[{name:'Test patrol',alert,home:copyPos(end),time:0,patrol:1}];
+    land.foes=[{...land.foes[1],...end,group:0,gun:false,cool:99,route:[]}];
+    S.party=[{...S.party[1],...start,gun:false,cool:99,route:[],target:null}];selectAll();
+    return land.foes[0];
+  }
+  for(const [c,rate] of [[firstRiver.ford,.5],[firstRiver.bridge,1]]){
+    const fighter=drill(c,c.far,true),before=copyPos(lead());
+    order(c.far);stepSafely();
+    assert(Math.abs(dist(before,lead())-19*rate/30)<1e-8);
+    Object.assign(lead(),c.near,{route:[]});Object.assign(fighter,copyPos(c),{route:[]});
+    stepSafely();assert(Math.abs(dist(c,fighter)-8*rate/30)<1e-8);
+  }
+  // The endpoints and midpoint are dry, but a tiny part of the diagonal
+  // clips the deep cell at (-96,18) just before reaching the deck.
+  const a={x:-96.7,y:18},b={x:-95.7,y:20};
+  assert([a,b,{x:-96.2,y:19}].every(p=>shoreWalkable(active,p.x,p.y)));
+  assert(!shoreClear(active,a,b)&&!shoreClear(active,b,a));
+  trace(a,b);
+  const west={x:-97,y:0},east={x:-69,y:0};
+  const enemy=drill(west,east,false);
+  assert(!shoreClear(active,west,east));
+  assert(!landRoute(west,{x:-80,y:0}).length);
+  order(enemy);assert(paused&&lead().target===0);
+  assert.deepEqual(trace(west,east,lead().route),[BRIDGE]);
+  pause();let met=false;
+  for(let n=0;n<500&&!met;n++){stepSafely();met=dist(lead(),enemy)<=6}
+  assert(met);
+  const pursuer=drill({x:-92,y:-35},{x:-68,y:-35},true);
+  let waded=false;
+  for(let n=0;n<1000&&dist(lead(),pursuer)>6;n++){
+    stepSafely();if(shorePace(pursuer)===.5)waded=true;
+  }
+  assert(waded&&dist(lead(),pursuer)<=6);
+  const sentry=drill(S.start,west,false),patrol=currentLand();
+  patrol.foes.unshift({...sentry,x:-120});
+  patrol.bands[0].home=east;
+  let crossed=false;
+  for(let n=0;n<600;n++){
+    stepSafely();
+    if(active.terrain(sentry.x,sentry.y)===BRIDGE)crossed=true;
+  }
+  assert(crossed);
+  // Separation cannot push a stationary sailor over the lip of the bank.
+  drill({x:-92.6,y:0},east,false);
+  S.party.push({...lead(),x:-93.2});currentLand().foes=[];
+  stepSafely();assert.equal(lead().x,-92.6);
+  // A stale saved segment must be replanned before the first frame.
+  drill(west,east,true);lead().route=[east];save();restore();
+  assert.deepEqual(trace(west,east,lead().route),[BRIDGE]);
+  console.log('Verified bridge and ford speeds, pursuit, attacks, patrols, separation and route repair.');
+
+  // Emulate version 2 saved both ashore and at anchor before a first landing.
+  start(52690);assert(runSea(isles[1]));delete S.legacyCoasts;
+  save();restore();land();assert(!active.river&&!currentLand().river);
+  const oldTerrain=active.terrain,oldLoot=JSON.stringify(currentLand().loot);
+  delete S.legacyCoasts;save();restore();assert(paused&&!active.river);
+  assert.equal(JSON.stringify(currentLand().loot),oldLoot);
+  embark();land();assert(!active.river);
+  for(let y=-active.h;y<=active.h;y++)for(let x=-active.w;x<=active.w;x++){
+    assert.equal(active.terrain(x,y),oldTerrain(x,y));
+  }
+  console.log('Verified pre-P03 landings remain river-free on restore and revisit.');
+
+  // A walkable destination isolated by a completely blocked strip. The
+  // generic sea solver returns its best effort, which shore orders must reject.
+  const from={x:-6,y:0},to={x:6,y:0},ok=x=>Math.abs(x)>1;
+  const partial=route(from,to,ok,{x:8,y:8},2);
+  assert(partial.length&&dist(partial.at(-1),to)>0);
+  active={w:8,h:8,z:x=>ok(x)?2:-1};
+  assert.deepEqual(landRoute(from,to),[]);
   assert.equal(lootFailure,0);
   assert.equal(sailFailure,0);
   assert.equal(shipOverlap,0);
