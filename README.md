@@ -28,7 +28,18 @@ Going ashore expands the same coastline to three times its chart width and heigh
 
 Each sailor and enemy moves at **125%** of their usual speed on tan trails, **100%** on open grass or sand and **70%** in dark green thickets. Click or tap each bend to follow a winding trail, or aim straight across the jungle for a shorter route. A single order goes directly toward the destination wherever the coastline allows. All three kinds of ground are walkable.
 
-Fights pause when a new enemy band engages. White dashed circles show the selected crew’s weapon range and red circles show enemy range. A group can spread out as its members cross different terrain. Hold stops movement and keeps attacking enemies within range. Shield circles block alternate incoming pistol shots. Send a cutlass wielder to the opposite side of an enemy within another sailor’s reach to deal double damage.
+Select one healthy sailor and send them ahead. A **green leaf** marks a sailor in dense jungle. Use **Hold** to stop and watch a patrol, then withdraw or bring the crew forward. Everyone shares sightings. Explored ground and discovered sites stay on your map, but an enemy disappears as soon as the last sailor loses sight of them.
+
+The ground under the person being spotted determines how far away they can be seen, in shore units.
+
+| Who is being spotted | Open ground or trail | Dense jungle |
+| --- | ---: | ---: |
+| Enemy seen by your crew | 63 | 42 |
+| Sailor seen by an unalerted guard | 41 | 20 |
+
+Pause to see the reach of visible guards. **Gold dots** show where they can spot exposed sailors. Inside the **green dots** they can spot even a concealed sailor. Overlapping patrol boundaries join together. White dashes show your selected crew’s weapon range and red dashes show enemy weapon range.
+
+Seeing an enemy alone starts no fight. A band engages when it spots a sailor, you tap a visible enemy to attack, or you choose to fight in an encounter. Each new band pauses the game once. After engagement, Hold stops movement and sailors attack alerted enemies in range. Shield circles block alternate incoming pistol shots. Send a cutlass wielder to the opposite side of an enemy within another sailor’s reach to deal double damage.
 
 Revisiting an island keeps decisions, cleared sites, explored ground and defeated enemies. Existing saves are upgraded when first visiting the expanded shore. A saved landing resumes paused.
 
@@ -49,4 +60,4 @@ The static game is in `dist`. It uses ordinary JavaScript, an HTML canvas and on
 | Plus / minus | Zoom |
 | Esc | Close a panel or pause |
 
-Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, navigation to treasure sites, port jobs, encounter outcomes, tactical orders, fighting and save migration. The tests use small stubs for display and storage and run independently of the browser.
+Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, scouting and alerts, navigation to treasure sites, port jobs, encounter outcomes, tactical orders, fighting and save migration. The tests use small stubs for display and storage and run independently of the browser.

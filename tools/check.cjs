@@ -91,6 +91,7 @@ function tests() {
   start(374994);
   const briar=isles[1];
   assert.equal(briar.name,'Briar Cay');assert(runSea(briar));land();
+  const briarLanding=JSON.stringify(S);
   const terrain=active.terrain,sites=currentLand().loot.map(copyPos);
   function checkTerrain(){
     assert.notEqual(active.terrain,terrain);
@@ -143,10 +144,98 @@ function tests() {
   lanes.forEach((p,j)=>{
     const walker={...guard,...p,group:0};
     const patrol={bands:[{home:p,time:0,patrol:-1}],foes:[{...walker},walker]};
-    patrols(patrol,[{x:0,y:0}],1/30);
+    patrols(patrol,[{x:0,y:0,hp:1}],1/30);
     assert(Math.abs(dist(walker,p)-7*paces[j]/30)<1e-8);
   });
   console.log('Verified Briar Cay terrain, restore, revisit, crew, pursuit and patrol speeds.');
+
+  // Replay the same fresh landing for each approach. Only Bo leaves the beach.
+  function scoutAt(x,y){
+    S=JSON.parse(briarLanding);prepareShore(true);paused=false;fx=[];
+    const land=currentLand(),scout=S.party[2];
+    Object.assign(scout,{x,y,cool:0});selectUnit(2);
+    assert(land.bands.every(b=>!b.alert));
+    assert(alive().every(m=>m===scout||land.foes.every(f=>dist(m,f)>63)));
+    return land;
+  }
+  for(const [y,kind,alert] of [[42,JUNGLE,false],[39,GROUND,true],[36,TRAIL,true]]){
+    const land=scoutAt(3,y),captain=land.foes[0];
+    assert.equal(active.terrain(3,y),kind);
+    assert.equal(Math.round(dist(lead(),captain)),34);
+    assert(inSight(captain));
+    shoreTick(1/30);
+    assert.equal(land.bands[0].alert,alert);assert.equal(paused,alert);
+    assert(!land.bands[1].alert);
+  }
+  // Measure from both sides of each limit with the target on fixed terrain.
+  for(const [y,crewRange,patrolRange] of [[42,42,20],[39,63,41],[36,63,41]]){
+    const land=scoutAt(3,y),guard=land.foes[0],scout=lead();
+    Object.assign(guard,{x:3+patrolRange,y});
+    assert(detects(guard,scout,PATROL_SIGHT));
+    guard.x+=.1;assert(!detects(guard,scout,PATROL_SIGHT));
+    Object.assign(guard,{x:3,y});scout.x=3+crewRange;
+    assert(inSight(guard));scout.x+=.1;assert(!inSight(guard));
+  }
+  {
+    const land=scoutAt(3,42);
+    order({x:3,y:36});
+    for(let n=0;n<20&&concealed(lead())&&!paused;n++)shoreTick(1/30);
+    assert(!concealed(lead())&&paused&&land.bands[0].alert);
+  }
+  {
+    const land=scoutAt(9,46),guard=land.foes[0],scout=lead(),mate=S.party[3];
+    land.foes=[guard];
+    Object.assign(mate,{x:3,y:39});
+    assert(dist(scout,guard)<dist(mate,guard)&&concealed(scout)&&!concealed(mate));
+    mate.hp=0;shoreTick(1/30);assert(!paused);
+    mate.hp=mate.max;shoreTick(1/30);assert(paused&&land.bands[0].alert);
+    pause();shoreTick(1/30);assert(!paused);
+  }
+  {
+    const land=scoutAt(20,46);
+    assert(concealed(lead())&&dist(lead(),land.foes[0])<20);
+    land.foes[0].hp=0;shoreTick(1/30);assert(!paused&&!inSight(land.foes[0]));
+    land.foes[0].hp=4;shoreTick(1/30);assert(paused);
+  }
+  {
+    const land=scoutAt(3,42),scout=lead(),hidden=land.foes[3];
+    selectUnit(0);assert(inSight(land.foes[0])); // The unselected scout shares vision.
+    assert(concealed(hidden)&&dist(scout,hidden)<63&&!inSight(hidden));
+    order(hidden);assert.equal(lead().target,null);assert(!paused);holdPosition();
+    const cover=copyPos(hidden);land.cover.push(cover);
+    discoverShore();assert(cover.seen);
+    const explored=land.explored.slice();
+    scout.hp=0;assert(!inSight(land.foes[0]));
+    scout.hp=scout.max;selectUnit(2);order({x:-40,y:46});
+    for(let n=0;n<150&&scout.route.length&&!paused;n++)shoreTick(1/30);
+    assert(!paused&&!scout.route.length&&!land.foes.some(inSight));
+    assert(cover.seen&&explored.every(key=>land.explored.includes(key)));
+  }
+  {
+    const land=scoutAt(3,42);
+    order({x:9,y:46});
+    for(let n=0;n<30&&!paused;n++)shoreTick(1/30);
+    holdPosition();shoreTick(1/30);
+    assert(concealed(lead())&&lead().gun&&dist(lead(),land.foes[0])<GUN_RANGE);
+    assert(!paused&&!fx.length&&land.foes.every(f=>f.hp===f.max));
+    roundTrip();assert(!currentLand().bands[0].alert);
+    pause();selectUnit(2);
+    const captain=currentLand().foes[0],before=S.log.length;
+    order(captain);
+    assert(paused&&currentLand().bands[0].alert);assert.equal(lead().target,0);
+    assert.match(battleInfo(),/4 foes in sight/);
+    roundTrip();assert(currentLand().bands[0].alert&&!currentLand().bands[1].alert);
+    pause();selectUnit(2);order(currentLand().foes[0]);shoreTick(1/30);
+    assert(!paused);assert.equal(S.log.length,before+1);
+    assert.equal(currentLand().foes[0].hp,captain.hp-1);
+    Object.assign(lead(),S.start);shoreTick(1/30);
+    assert.equal(battleInfo(),'');assert(!$('#orders').innerHTML.includes('foes in sight'));
+    const second=currentLand().foes.find(f=>f.group===1&&f.role!=='Captain');
+    Object.assign(lead(),copyPos(second));shoreTick(1/30);
+    assert(paused&&currentLand().bands[1].alert);assert.equal(S.log.length,before+2);
+    pause();shoreTick(1/30);assert(!paused);
+  }
+  console.log('Verified Briar Cay scouting, concealment, shared sight, withdrawal, alerts and reloads.');
   start(700230);sail(null,isles[0]);sailTick(1/30);
   roundTrip();assert(S.ship.route.length);
   for(let f=0;f<250&&S.ship.route.length;f++)sailTick(.03);

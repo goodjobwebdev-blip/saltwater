@@ -1,7 +1,8 @@
 "use strict";
 // Shore positions use a finer scale than the chart. Interpolating the survey
 // preserves the old bays, peninsulas and saved positions on the large map.
-const SHORE=3, SIGHT=63, GUN_RANGE=34, COVER=12;
+const SHORE=3, LANDMARK_SIGHT=63, GUN_RANGE=34, COVER=12;
+const CREW_SIGHT={open:63,jungle:42}, PATROL_SIGHT={open:41,jungle:20};
 function shoreIsland(base){
   const i={...base,rx:base.rx*SHORE,ry:base.ry*SHORE,w:base.w*SHORE,h:base.h*SHORE,img:null};
   i.z=(x,y)=>{
@@ -161,25 +162,35 @@ function discoverShore(){
     if(!active.brushes.has(key)){
       active.brushes.add(key);e.explored.push(key);
     }
-    for(const l of [...e.loot,...e.cover])if(!l.seen&&dist(l,p)<SIGHT)l.seen=true;
+    for(const l of [...e.loot,...e.cover])if(!l.seen&&dist(l,p)<LANDMARK_SIGHT)l.seen=true;
   }
 }
-function inSight(p){return alive().some(m=>dist(p,m)<SIGHT)}
+// Only the target's footing matters. Explored ground never grants vision.
+function concealed(unit){return active.terrain(unit.x,unit.y)===JUNGLE}
+function detects(observer,target,sight){
+  return observer.hp>0&&dist(observer,target)<=(concealed(target)?sight.jungle:sight.open);
+}
+function crewSees(p){return S.party.some(m=>detects(m,p,CREW_SIGHT))}
+function inSight(foe){return foe.hp>0&&crewSees(foe)}
 function sheltered(m){return currentLand().cover.some(p=>dist(m,p)<=COVER)}
 function holdPosition(){
   selected.forEach(j=>{const m=S.party[j];m.route=[];m.target=null});
-  shoreTip=false;save();notify('Holding position • Attacking in range',1.8);
+  shoreTip=false;save();notify('Holding position • Defending against alerted foes',1.8);
 }
 function alertBand(idx,focus){
   const e=currentLand(),band=e.bands[idx];
   if(band.alert||band.won)return;
   band.alert=true;paused=true;shoreTip=false;
-  const count=e.foes.filter(v=>v.hp&&v.group===idx).length;
   log('Encountered '+band.name+' on '+active.name+'.');
-  if(focus){if(dist(lead(),focus)>SIGHT)selectUnit(S.party.indexOf(focus));resetCamera(false)}
-  for(const p of e.cover)if(inSight(p))p.seen=true;
-  notify(band.name+' • '+count+' enemies. Shields mark cover.',6);
+  if(focus){if(dist(lead(),focus)>CREW_SIGHT.open)selectUnit(S.party.indexOf(focus));resetCamera(false)}
+  discoverShore();
+  notify(band.name+' alerted!',4);
   save();
+}
+function spotsCrew(foe,pals){
+  const spotted=pals.find(m=>m.hp>0&&detects(foe,m,PATROL_SIGHT));
+  if(!spotted)return false;
+  alertBand(foe.group,spotted);return true;
 }
 function patrols(e,pals,dt){
   for(const [idx,b] of e.bands.entries()){
@@ -195,10 +206,9 @@ function patrols(e,pals,dt){
           if(active.z(nx,ny)>1){f.x=nx;f.y=ny}
         }
       }
-      const m=near(f,pals);
-      if(dist(m,f)<41||pals.some(p=>e.foes[p.target]===f&&dist(p,f)<SIGHT)){
-        alertBand(idx,m);return true;
-      }
+      if(spotsCrew(f,pals))return true;
+      // Older saves can have an attack queued before the band's first alert.
+      if(pals.some(m=>e.foes[m.target]===f)&&inSight(f)){alertBand(idx);return true}
     }
   }
   return false;
@@ -222,8 +232,10 @@ function flanking(attacker,target){
   });
 }
 function battleInfo(){
-  const e=currentLand(),count=e.foes.filter(f=>f.hp>0&&e.bands[f.group].alert).length;
-  return count?'<div class="legend"><span class="em">'+count+(count===1?' foe':' foes')+'</span> &nbsp; Shield circles block alternate shots. Flank for extra cutlass damage.</div>':'';
+  const e=currentLand(),visible=e.foes.filter(inSight);
+  const count=visible.filter(f=>e.bands[f.group].alert).length;
+  if(paused&&visible.length>count)return '<div class="legend">Patrol sight • <span class="em">Open '+PATROL_SIGHT.open+'</span> · <span class="good">Jungle '+PATROL_SIGHT.jungle+'</span></div>';
+  return count?'<div class="legend"><span class="em">'+count+(count===1?' foe':' foes')+' in sight</span> &nbsp; Shield circles block alternate shots. Flank for extra cutlass damage.</div>':'';
 }
 const scenes={
   guide:['A trail guide','A guide is heading back to the coast. She will trade her last hour of daylight for news of the sea lanes.',
