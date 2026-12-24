@@ -23,7 +23,7 @@ Use the checklist on `main` as the record of progress. The next phase is the fir
 
 - [x] **P01 · Trails and thickets.** Take the fast winding trail or cut straight through slower jungle. The ground shows how fast a sailor can travel.
 - [x] **P02 · Scouts and concealment.** Send one sailor through dense foliage to approach a patrol unseen. Both sides detect nearby opponents, and an exposed approach still triggers the combat pause.
-- [ ] **P03 · River crossings.** On some islands, choose a guarded bridge or a longer route to a ford. A crew can reach every objective and get back to the beach.
+- [x] **P03 · River crossings.** On some islands, choose a guarded bridge or a longer route to a ford. A crew can reach every objective and get back to the beach.
 
 ### v0.4 · Steel and Gunpowder
 

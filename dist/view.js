@@ -141,12 +141,20 @@ function seaTag(i){
 }
 function drawCourse(p,offset,color,end=true){
   if(!p.route?.length)return;
+  // Do not trace a route through an undiscovered crossing.
+  if(offset.exploredPath){
+    ctx.save();
+    const seen=new Path2D();
+    seen.addPath(offset.exploredPath,new DOMMatrix([scale,0,0,scale,X(offset.x),Y(offset.y)]));
+    ctx.clip(seen);
+  }
   const points=[p,...p.route];
   ctx.beginPath();
   points.forEach((v,j)=>ctx[j?'lineTo':'moveTo'](X(v.x+offset.x),Y(v.y+offset.y)));
   ctx.strokeStyle=color;ctx.lineWidth=active?2:3;ctx.setLineDash([4,7]);ctx.lineDashOffset=-t*12;ctx.stroke();ctx.setLineDash([]);
   let to=points.at(-1);
   if(end){ctx.beginPath();ctx.arc(X(to.x+offset.x),Y(to.y+offset.y),active?5:12,0,TAU);ctx.stroke()}
+  if(offset.exploredPath)ctx.restore();
 }
 function vessel(){
   const b=S.ship,x=X(b.x),y=Y(b.y+Math.round(Math.sin(t*2.5)*.8));

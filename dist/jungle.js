@@ -46,7 +46,7 @@ function makeBand(i,e,site,r,count,label,alert=false){
   // Two sheltered positions on the approach to each stronghold.
   for(const a of [dir-.49,dir+.59]){
     const p=landPoint(i,{x:site.x+Math.cos(a)*39,y:site.y+Math.sin(a)*39},8);
-    if(!e.cover.some(v=>dist(v,p)<22))e.cover.push(p);
+    if((!i.river||i.river.dry(p,5))&&!e.cover.some(v=>dist(v,p)<22))e.cover.push(p);
   }
   return group;
 }
@@ -94,8 +94,8 @@ function setupJungle(i,e,beach){
   return e;
 }
 // This one-byte-per-pixel map belongs only to the active shore, never the save.
-const GROUND=0,JUNGLE=1,TRAIL=2;
-const terrainPace={[GROUND]:1,[JUNGLE]:.7,[TRAIL]:1.25};
+const GROUND=0,JUNGLE=1,TRAIL=2,DEEP=3,BRIDGE=4,FORD=5;
+const terrainPace={[GROUND]:1,[JUNGLE]:.7,[TRAIL]:1.25,[DEEP]:0,[BRIDGE]:1,[FORD]:.5};
 function shorePace(unit){return terrainPace[active.terrain(unit.x,unit.y)]}
 function footpaths(i,e){
   const {w,h,seed}=i,stride=2*w+1,cells=new Uint8Array(stride*(2*h+1));
@@ -112,7 +112,18 @@ function footpaths(i,e){
       if(cells[j]!==TRAIL)cells[j]=kind;
     }
   }
+  if(i.river){
+    const {point,row,limit}=i.river;
+    for(let t=-limit;t<=limit;t++){
+      const {lo,hi}=row(t);
+      for(const u of [lo-6,hi+6]){
+        const p=point(u,t);
+        if(i.z(p.x,p.y)>14&&noise(t/21,u/25,seed)>-.3)mark(p.x,p.y,5,JUNGLE);
+      }
+    }
+  }
   const sources=[e.beach],remaining=e.loot.slice();
+  if(i.river)remaining.push(i.river.bridge);
   while(remaining.length){
     let target,origin,best=Infinity;
     for(const a of sources)for(const b of remaining)if(dist(a,b)<best){
@@ -125,7 +136,7 @@ function footpaths(i,e){
       for(let j=0;j<=len;j++){
         const f=j/len,bend=Math.sin(f*Math.PI)*Math.sin(f*7+i.seed)*Math.min(7,len*.14);
         let x=p.x+(q.x-p.x)*f+(p.y-q.y)*bend/len,y=p.y+(q.y-p.y)*f+(q.x-p.x)*bend/len;
-        if(i.z(x,y)<5){x=p.x+(q.x-p.x)*f;y=p.y+(q.y-p.y)*f}
+        if(!shoreWalkable(i,x,y,5)||i.river&&!i.river.dry({x,y},4)){x=p.x+(q.x-p.x)*f;y=p.y+(q.y-p.y)*f}
         mark(x,y,6,GROUND);mark(x,y,3,TRAIL);
       }
       p=q;
@@ -133,6 +144,18 @@ function footpaths(i,e){
     sources.push(target);remaining.splice(remaining.indexOf(target),1);
   }
   for(const p of sources)mark(p.x,p.y,12,GROUND);
+  // Crossings take priority over trail paint. Keep the two banks legible.
+  if(i.river){
+    const {point,row,limit,tile,bridge}=i.river;
+    for(let t=-limit;t<=limit;t++){
+      const {lo,hi}=row(t);
+      const deck=Math.abs(t-bridge.t)<=bridge.half;
+      for(let u=deck?bridge.lo:lo;u<=(deck?bridge.hi:hi);u++){
+        const {x,y}=point(u,t),kind=tile(x,y);
+        if(kind&&i.z(x,y)>=0)cells[index(x,y)]=kind;
+      }
+    }
+  }
   return (x,y)=>cells[index(x,y)];
 }
 function prepareShore(resume=false){
@@ -150,7 +173,13 @@ function prepareShore(resume=false){
     }
     S.land[i.id]=setupJungle(i,e,resume?S.start:bestBeach(i));
   }
+  prepareRiver(i,currentLand(),!e);
   i.terrain=footpaths(i,currentLand());
+  if(resume&&i.river){
+    for(const unit of [...S.party,...e.foes]){
+      if(!validWaypoints(unit))unit.route=landRoute(unit,unit.route.at(-1));
+    }
+  }
 }
 function discoverShore(){
   const e=currentLand(),pals=alive();
@@ -200,10 +229,15 @@ function patrols(e,pals,dt){
     for(const [k,f] of group.entries()){
       if(k===1){
         const aim={x:b.home.x+Math.sin(b.time)*20,y:b.home.y+Math.cos(b.time)*b.patrol*15};
-        if(active.z(aim.x,aim.y)>3&&active.z(f.x,f.y)>0){
-          const dx=aim.x-f.x,dy=aim.y-f.y,l=Math.max(1,Math.hypot(dx,dy));
-          const step=dt*7*shorePace(f),nx=f.x+dx/l*step,ny=f.y+dy/l*step;
-          if(active.z(nx,ny)>1){f.x=nx;f.y=ny}
+        if(shoreWalkable(active,aim.x,aim.y,3)){
+          const step=dt*7*shorePace(f);
+          if(shoreClear(active,f,aim)){
+            const ratio=Math.min(1,step/Math.max(1,dist(aim,f)));
+            f.x+=(aim.x-f.x)*ratio;f.y+=(aim.y-f.y)*ratio;f.route=[];
+          }else if(active.river){
+            if(!f.route.length)f.route=landRoute(f,aim);
+            walkShore(f,step);
+          }
         }
       }
       if(spotsCrew(f,pals))return true;
@@ -317,7 +351,7 @@ function chooseEvent(cmd){
     const away=Math.atan2(l.y-lead().y,l.x-lead().x);
     for(let k=0;k<12;k++){
       const a=away+k*TAU/12,p={x:l.x+26*Math.cos(a),y:l.y+26*Math.sin(a)};
-      if(active.z(p.x,p.y)>9&&alive().every(m=>dist(p,m)>15)){enemyCenter=p;break}
+      if(shoreWalkable(active,p.x,p.y,9)&&alive().every(m=>dist(p,m)>15)){enemyCenter=p;break}
     }
     const placed=[];
     for(const f of e.foes.filter(f=>f.group===band)){
