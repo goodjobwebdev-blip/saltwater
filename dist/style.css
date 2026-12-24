@@ -48,7 +48,11 @@ canvas{image-rendering:pixelated;display:block}
 .gold{background:#ffcb5a;color:#402919;box-shadow:inset 0 2px #ffe899,inset 0 -3px #c78437}
 .soft,.close,.tab{background:#305267;box-shadow:inset 0 2px #456c7e,inset 0 -3px #254356}
 #orders{bottom:var(--edge);width:max-content;max-width:100%}
-#orders .bar{gap:6px;max-width:98vw;padding:8px}
+#orders .bar{gap:6px;max-width:calc(100vw - 380px);padding:8px;flex-wrap:wrap}
+.squad,.commands{display:flex;align-items:center;justify-content:center;gap:inherit;max-width:100%;flex-wrap:wrap}
+#orders button[data-do=group]{min-width:36px;padding:6px}
+.unit.silent i{position:relative}
+.unit.silent i:after{content:"";position:absolute;inset:18% 20%;border-inline:2px solid #112337}
 .unit{display:grid;justify-items:center;gap:5px;min-width:42px;padding:6px 5px;background:#0f2234;border:2px solid #3c6171;border-radius:6px;font:14px var(--px)}
 .unit span{display:flex;align-items:center;gap:3px}
 .unit i,.legend i{display:inline-block;background:var(--c);box-shadow:inset 0 -4px 0 #10294055;border:2px solid #071c2a;border-radius:50%;width:17px;height:17px;vertical-align:middle}
@@ -136,6 +140,7 @@ input{display:block;background:#0d2032;color:white;width:100%;padding:10px;font:
  #captain{padding:0;border-width:2px}#portrait canvas{width:34px;height:34px}.shipname{display:none}
  #action{bottom:7px}#compass{width:55px;height:55px}.loc{flex-basis:auto}
  #orders .legend{display:none}#orders .bar{padding:4px}.hint{padding:6px}
+ #orders .soft,#orders .gold{padding:6px;font-size:14px}
  body.ashore #compass,body.ashore #zoom{display:none}
 }
 
@@ -162,7 +167,16 @@ body.ashore #compass{display:none}
 @media(max-width:460px){
  #inset{width:89px}body.ashore #notices{max-width:calc(100% - 115px)}
  body.ashore #notices>*{font-size:13px;padding:7px}
- body.ashore #orders .soft,body.ashore #orders .gold{padding:7px;font-size:13px}
+ body.ashore #orders .soft,body.ashore #orders .gold{padding:6px;font-size:13px}
+ body.ashore #orders .bar{padding:5px}
+ .squad{flex-wrap:nowrap}
+ .squad .unit{width:38px;min-width:0;padding-inline:0;grid-template-columns:minmax(0,1fr)}
+ .unit .hp{width:80%}
+ .unit span{gap:1px}
+}
+@media(max-width:380px){
+ body.ashore #orders .soft,body.ashore #orders .gold{font:600 13px/1.2 system-ui,sans-serif}
+ .squad:has([data-do=select-6]) .unit span{flex-direction:column}
 }
 @media(max-height:550px){
  #inset{top:64px;width:86px}

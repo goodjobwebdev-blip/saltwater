@@ -17,7 +17,7 @@ Open [Saltwind on localhost](http://127.0.0.1:8000/). Use the same address and b
 - A world number determines a finite archipelago, including coastlines, town locations, island names, hidden finds and defenders. Four nearby islands are charted at the start. A new world number gives a fresh voyage.
 - Click a destination to set sail. The ship navigates around the main islands. Drag to explore the map, use the compass to recenter or pick a long route on the sea chart.
 - Ports support four commodities, regional prices, jobs, crew recruitment, healing and pistol purchases. A port with a cheap local specialty can be a good starting point for trade.
-- On shore, issue individual or group orders in real time or while paused. A gold dot represents the captain, blue dots are sailors and red dots are hostile. Click a marked site to search. Pistols fire at range. Select a red dot to order pursuit.
+- On shore, issue individual or group orders in real time or while paused. A gold dot represents the captain, blue dots are sailors and red dots are enemies. Click a marked site to search. Tap a red dot to pursue, or use **Hold Fire** first to prepare an ambush.
 - Discoveries, treasure, health, cargo, coins and the current job persist in the active browser. One local save slot holds a single voyage. A new voyage replaces that save. Reusing the number restores the initial world layout.
 
 This prototype abstracts port life into menus. Rival captains lead shore encounters. There are no naval battles or independent ship economies yet. Small palm sandbars offer a single search from the ship.
@@ -43,7 +43,7 @@ The ground under the person being spotted determines how far away they can be se
 
 Pause to see the reach of visible guards. **Gold dots** show where they can spot exposed sailors. Inside the **green dots** they can spot even a concealed sailor. Overlapping patrol boundaries join together. White dashes show your selected crew’s weapon range and red dashes show enemy weapon range.
 
-Seeing an enemy alone starts no fight. A band engages when it spots a sailor, you tap a visible enemy to attack, or you choose to fight in an encounter. Each new band pauses the game once. After engagement, Hold stops movement and sailors attack alerted enemies in range. Send a cutlass wielder to the opposite side of an enemy within another sailor’s reach to deal double damage.
+Seeing an enemy alone starts no fight. Being spotted, ordering a direct attack or choosing to fight in an encounter alerts the band and pauses the game once. **Hold** stops movement. Sailors normally defend against alerted enemies in range. Send a cutlass wielder to the opposite side of an enemy within another sailor’s reach to deal double damage.
 
 Revisiting an island keeps decisions, cleared sites, explored ground and defeated enemies. Existing saves are upgraded when first visiting the expanded shore. A saved landing resumes paused. Coasts visited before river crossings were introduced keep their original geography. New river islands save a single generation attempt number alongside their sites. The game rebuilds the channel and crossings on landing or reload.
 
@@ -54,7 +54,26 @@ Pause and select **one sailor with a pistol**. The white dashed circle reaches *
 - **Dark-edged rock formations and walls of cut stone on ruins** stop pistol fire in either direction. A blocked pistol stays ready and leaves shield protection untouched. Both sides can climb over low stone. Anyone standing on top can shoot and be shot over that piece of stone. Scatterings of small rocks, foliage, river water, bridges and fords do not stop bullets.
 - **Mint shield circles** still stop every other incoming pistol shot that gets through. Watch the line as you move from behind a rock to the edge of a shield. A pistol user must have a clear angle to help a cutlass attack flank an enemy.
 - **A gold ring** beside a pistol fills during reload. A **solid mint dot** means ready. Pistols take **1.55 seconds** to reload for your crew and **2.45 seconds** for enemies. Unalerted guards keep their initial delay until the band engages. Pause or reload the page to freeze the action. Resume to continue from the same point.
-- Tap a visible enemy to pursue. If the shot is blocked, the shooter looks for a short walk to a clear angle. Enemies can do the same. Tap open ground for a specific move or **Hold** to stay put. Both orders allow defensive fire at exposed, alerted enemies.
+- Tap a visible enemy to pursue. If the shot is blocked, the shooter looks for a short walk to a clear angle. Enemies can do the same. Tap open ground for a specific move or **Hold** to stay put. Both orders leave fire orders unchanged.
+
+### Ambushes
+
+1. **Pause** and select a sailor. Shift-click more sailors or tap **+**, tap the sailors to add or remove, then tap **+** again. **All** selects the healthy crew.
+2. Choose **Hold Fire**. Two bars mark each sailor on the shore and crew bar. They can still scout, walk and reload. They won’t fire, swing a cutlass or help a flanking attack. Guards can still spot them.
+3. Give each group its own destination. Tap a visible enemy to aim quietly while holding fire. Aiming leaves a move or **Hold** in place. If anyone in the selection has weapons free, they’ll take the tap as a direct attack. Pause to check one pistol’s firing lines, or select several to see their assigned shots in range.
+4. Select the sailors to release and choose **Open Fire**. On the next running tick, ready shooters with clear shots fire together. A prepared volley alerts the band without another pause. A sailor on **Hold** stays put. Others finish any ordered move, then pursue if needed. Targets lost from sight before release are dropped. Sailors without a target resume normal defense.
+
+**F** orders a mixed selection to hold fire. Press it again to release everyone selected. Reloading the page ashore restores the orders and pauses the game. A fresh landing starts with weapons free.
+
+An enemy with a pistol may duck behind nearby stone while reloading after firing at one of your shooters. Watch for the orange cross and move a second shooter around the obstacle. Each defender can make one such retreat per landing.
+
+### Try an ambush at Briar Cay
+
+Use a fresh profile and world **374994**. Sail northeast to **Briar Cay** and go ashore.
+
+1. Choose **All** and **Hold Fire**. Follow the trail to camp and take the chart maker’s survey. Gather in the leaves west of the lower shield circle near **(−10, 67)**.
+2. Pause. Send **Sol** (**1**) just north of the large rock at **(9, 46)** and **Bo** (**3**) just southeast of it at **(24, 66)**. Resume so they approach together. Pause when both arrive. The moving lookout can spot a late arrival.
+3. Select **1** and **Shift+3**, choose **Hold**, then tap the pistol captain just west of the treasure. Look for two green lines and two mint ready dots. Choose **Open Fire**, then resume. At the exact test positions a fresh captain drops from **4 HP to 2** in one tick. The rest of the crew still holds fire.
 
 ### Try a firefight at Briar Cay
 
@@ -90,9 +109,11 @@ The static game is in `dist`. It uses ordinary JavaScript, an HTML canvas and on
 | M / L | Sea or island chart, or log |
 | 1 through 8 | Select one crew member |
 | Shift + selection | Add or remove a crew member |
+| + on the crew bar | Toggle group selection on touchscreens |
 | A | Select all healthy crew |
 | H | Hold the selected sailors in place |
+| F | Hold fire, or open fire if everyone selected is holding fire |
 | Plus / minus | Zoom |
 | Esc | Close a panel or pause |
 
-Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, scouting and alerts, travel to every site and back, bridge and ford routes, pursuit, port jobs, encounter outcomes, tactical orders, physical cover, firing angles, reload timing, fighting and save migration. The tests use small stubs for display and storage and run independently of the browser.
+Run `node tools/check.cjs` to check seed reproducibility, sailing, landing, terrain and movement speeds, scouting and alerts, travel to every site and back, bridge and ford routes, pursuit, port jobs, encounter outcomes, tactical orders, physical cover, firing angles, reload timing, coordinated ambushes, enemy retreats and save migration. The tests use small stubs for display and storage and run independently of the browser.

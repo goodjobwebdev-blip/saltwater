@@ -9,10 +9,17 @@ function querySelector(key) {
   });
   return controls.get(key);
 }
-const documentStub = {body: querySelector('body'), querySelector, addEventListener() {}};
-const game = ['world','game','jungle','rivers','combat'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
+const documentStub = {body: querySelector('body'), querySelector, addEventListener(type,fn) { this[type]=fn }};
+const game = ['world','game','jungle','rivers','combat','jungledraw'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 const suite = `
 function resetCamera() {}
+const scale=4,width=800,height=600,ctx={
+  save(){},restore(){},translate(){},scale(){},clip(){},setLineDash(){},
+  beginPath(){},moveTo(){},lineTo(){},rect(){},arc(){},stroke(){}
+};
+function poly() {}
+function box() {}
+function circle() {}
 ` + tests.toString() + '\ntests();';
 new Function("document", "window", "localStorage", "assert", game + '\n' + suite)(
   documentStub, {addEventListener() {}}, storage, assert
@@ -422,6 +429,171 @@ function tests() {
     assert(!fx.some(effect=>effect.foe===captain));
   }
   console.log('Verified stone intersections, alternate targets, shields, flanks, scouting, Hold and firing angles.');
+
+  // Two concealed pistol users, with the original patrol and its moving lookout.
+  function ambush(){
+    const e=scoutAt(24,66),sol=S.party[0],bo=lead(),captain=e.foes[0];
+    Object.assign(sol,{x:9,y:46,cool:0});discoverShore();
+    assert([sol,bo].every(m=>concealed(m)&&inReach(m,captain)));
+    assert(inSight(captain)&&captain.hp===4);
+    return {e,sol,bo,captain};
+  }
+  const fireKey=(repeat=false)=>document.keydown({key:'f',repeat,target:{matches:()=>false}});
+  {
+    const {e,sol,bo,captain}=ambush(),before=S.log.length;
+    pause();fireKey();fireKey(true);
+    assert(bo.holdFire&&!sol.holdFire);
+    action('group');action('select-0');action('group');
+    assert.deepEqual(selected,[2,0]);
+    assert.match($('#orders').innerHTML,/Bo .*Holding fire/);
+    assert.doesNotMatch($('#orders').innerHTML,/data-do="(openfire|holdfire)" disabled/);
+    fireKey();assert(sol.holdFire&&bo.holdFire&&!S.party[1].holdFire);
+    order(captain);
+    assert([sol,bo].every(m=>m.target===0&&!m.route.length));
+    assert(!e.bands[0].alert&&S.log.length===before);
+    const frozen=JSON.stringify(S);
+    shoreTick(3);assert.equal(JSON.stringify(S),frozen);
+    pause();
+    for(let n=0;n<40;n++)shoreTick(1/30);
+    assert(!paused&&!e.bands[0].alert&&!fx.length&&captain.hp===4);
+    assert.deepEqual([copyPos(sol),copyPos(bo)],[{x:9,y:46},{x:24,y:66}]);
+    roundTrip();assert(S.party[0].holdFire&&S.party[2].holdFire&&!S.party[1].holdFire);
+    selectUnit(0);selectUnit(2,true);
+    const land=currentLand(),target=land.foes[0],lines=[];
+    ctx.lineTo=(x,y)=>lines.push({x,y});
+    zones(active,land,p=>p.x,p=>p.y);
+    assert.deepEqual(lines,[copyPos(target),copyPos(target)]);
+    action('openfire');shoreTick(1);
+    assert(paused&&!land.bands[0].alert&&target.hp===4&&!fx.length);
+    roundTrip();pause();shoreTick(1/30);
+    const hit=currentLand().foes[0];
+    assert.equal(hit.hp,2);assert.equal(fx.length,2);
+    assert(fx.every(effect=>effect.foe===hit&&!effect.bad&&effect.gun));
+    assert.equal(S.party[0].cool,CREW_RELOAD);assert.equal(S.party[2].cool,CREW_RELOAD);
+    assert(!paused&&currentLand().bands[0].alert&&S.log.length===before+1);
+  }
+  {
+    const {sol,bo,captain}=ambush();
+    action('all');action('holdfire');assert(alive().every(m=>m.holdFire));
+    selectUnit(0);order(captain);selectUnit(2);order(captain);
+    fireKey();shoreTick(1/30);
+    assert(sol.holdFire&&!bo.holdFire&&captain.hp===3&&fx.length===1&&sol.cool===0);
+    selectUnit(0);action('openfire');shoreTick(1/30);assert.equal(captain.hp,2);
+  }
+  {
+    // Separate assignments stay separate when the shooters regroup for release.
+    const {e,sol,bo,captain}=ambush(),guard=e.foes[4];
+    pause();action('holdfire');order(guard);
+    selectUnit(0);action('holdfire');order(captain);
+    document.keydown({key:'#',code:'Digit3',shiftKey:true,target:{matches:()=>false}});
+    assert.deepEqual(selected,[0,2]);assert.equal(bo.target,4);assert.equal(sol.target,0);
+    fireKey();pause();shoreTick(1/30);
+    assert.deepEqual([captain.hp,guard.hp,fx.length],[3,1,2]);
+  }
+  {
+    // A direct attack in a mixed selection still engages. Only Sol may fire.
+    const {e,sol,bo,captain}=ambush();
+    action('holdfire');selectUnit(0,true);order(captain);
+    assert(paused&&e.bands[0].alert&&bo.holdFire&&!sol.holdFire);
+    pause();shoreTick(1/30);
+    assert.deepEqual([captain.hp,bo.cool,sol.cool,fx.length],[3,0,CREW_RELOAD,1]);
+  }
+  {
+    scoutAt(3,42);selectUnit(0);selectUnit(1,true);
+    pause();order({x:-115,y:83});action('holdfire');
+    const group=S.party.slice(0,2),start=group.map(copyPos);
+    assert(group.every(m=>m.route.length&&m.holdFire));
+    shoreTick(.5);assert.deepEqual(group.map(copyPos),start);
+    pause();shoreTick(1/30);
+    assert(group.every((m,j)=>dist(m,start[j])>0&&m.holdFire));
+  }
+  {
+    const e=scoutAt(3,42),bo=lead(),captain=e.foes[0];
+    pause();action('holdfire');bo.cool=.2;
+    order({x:9,y:46});order(captain);
+    assert(bo.route.length&&bo.holdFire&&bo.target===0&&!bo.holding);
+    shoreTick(1);assert.deepEqual([bo.x,bo.y,bo.cool],[3,42,.2]);
+    pause();for(let n=0;n<8;n++)shoreTick(1/30);
+    assert(bo.x>3&&bo.route.length&&!bo.cool&&inSight(captain));
+    action('hold');const stopped=copyPos(bo);
+    shoreTick(1/30);assert.deepEqual(copyPos(bo),stopped);
+    assert(bo.holding&&bo.holdFire&&bo.target===0&&!bo.route.length&&!paused);
+    order({x:3,y:36});assert(!bo.holding&&bo.holdFire&&bo.route.length);
+    for(let n=0;n<30&&!paused;n++)shoreTick(1/30);
+    assert(paused&&e.bands[0].alert&&!concealed(bo)&&!fx.length);
+    action('hold');action('openfire');assert(bo.holding&&!bo.holdFire&&!bo.route.length);
+  }
+  {
+    const f=duel(),m=lead();
+    action('hold');action('holdfire');order(f);
+    assert(m.holding&&m.holdFire&&!m.route.length);
+    m.cool=.1;shoreTick(.15);assert.equal(m.cool,0);
+    action('openfire');shoreTick(1/30);
+    assert(m.holding&&!m.route.length&&shotBlocker(m,f)&&!m.cool&&!fx.length);
+    Object.assign(f,{x:40,y:74,cool:1,route:[]});
+    m.cool=.3;action('holdfire');shoreTick(.1);action('openfire');shoreTick(.1);
+    assert(f.hp===4&&m.cool>0&&!fx.length);
+    shoreTick(.11);assert.equal(f.hp,3);assert.deepEqual(copyPos(m),behind);
+  }
+  {
+    // Both weapons suppress automatic attacks. Unassigned sailors defend on release.
+    const f=duel({x:9,y:46},{x:14,y:46}),m=lead();
+    f.cool=10;S.party.push({...m,x:19,gun:false});selectAll();action('holdfire');
+    shoreTick(.1);assert(!fx.length&&f.hp===4&&!flanking(S.party[1],f));
+    selectUnit(1);action('openfire');shoreTick(.1);
+    assert.equal(f.hp,3);assert.equal(fx.length,1);assert(!fx[0].gun);
+    selectUnit(0);action('openfire');shoreTick(.1);assert.equal(f.hp,2);
+  }
+  {
+    // A cutlass order waits to close the distance. Hold prevents pursuit even on release.
+    const e=scoutAt(24,66),bo=lead(),captain=e.foes[0];
+    bo.gun=false;action('holdfire');order(captain);shoreTick(1/30);
+    assert(!bo.route.length&&!e.bands[0].alert&&bo.target===0);
+    action('hold');action('openfire');shoreTick(1/30);
+    assert(bo.holding&&!bo.route.length&&captain.hp===4);
+    order(captain);shoreTick(1/30);assert(bo.route.length&&!bo.holding);
+  }
+  {
+    // A sighting lost before release must not grant an alert, path, marker or shot.
+    const {e,bo,captain}=ambush();
+    pause();action('holdfire');order(captain);
+    Object.assign(captain,{x:150,y:0});e.foes=[captain];e.cover=[];
+    assert(!inSight(captain)&&!battleInfo());
+    const lines=[];ctx.lineTo=(x,y)=>lines.push({x,y});
+    selectUnit(0,true);zones(active,e,p=>p.x,p=>p.y);assert.deepEqual(lines,[]);
+    selectUnit(2);zones(active,e,p=>p.x,p=>p.y);assert.deepEqual(lines,[]);
+    action('openfire');pause();shoreTick(1/30);
+    assert(!paused&&!e.bands[0].alert&&!fx.length&&!bo.route.length&&bo.target===null);
+    action('holdfire');order(captain);
+    assert(bo.target===null&&!e.bands[0].alert);
+  }
+  {
+    const f=duel(behind,{x:31,y:53}),m=lead();
+    action('holdfire');assert(inReach(f,m));shoreTick(1/30);
+    const step=f.route[0];
+    assert(step&&dist(f,step)<=12&&validWaypoints(f)&&shotBlocker(m,step));
+    assert(!active.obstacles.some(o=>onStone(step,o))&&f.cool===ENEMY_RELOAD);
+    for(let n=0;n<40;n++){
+      if(f.route.length)assert.equal(f.route[0],step);
+      shoreTick(1/30);
+    }
+    assert(shotBlocker(m,f)&&!f.route.length&&f.cool>0);
+    roundTrip();pause();
+    const guard=currentLand().foes[0];
+    for(let n=0;n<120&&guard.cool<2;n++)shoreTick(1/30);
+    assert(guard.cool>=2&&inReach(guard,lead())&&!guard.route.length);
+  }
+  {
+    const f=duel(behind,{x:31,y:53}),m=lead(),z=active.z;
+    active.z=(x,y)=>dist(f,{x,y})>1?-1:z(x,y);
+    action('holdfire');shoreTick(1/30);
+    assert(!f.route.length&&!f.coverTime&&f.cool>0);
+    active.z=z;
+    delete m.holdFire;delete m.prepared;save();restore();
+    assert.equal(lead().holdFire,false);pause();shoreTick(1/30);
+    assert.equal(currentLand().foes[0].hp,3);
+  }
+  console.log('Verified ambushes, paused group orders, detection, visibility, volleys, reloads, enemy cover and old saves.');
   start(700230);sail(null,isles[0]);sailTick(1/30);
   roundTrip();assert(S.ship.route.length);
   for(let f=0;f<250&&S.ship.route.length;f++)sailTick(.03);

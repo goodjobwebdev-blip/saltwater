@@ -176,6 +176,7 @@ function prepareShore(resume=false){
   prepareRiver(i,currentLand(),!e);
   i.terrain=footpaths(i,currentLand());
   i.obstacles=shoreObstacles(i,currentLand());
+  if(resume)for(const m of S.party)m.holdFire??=false;
   if(resume&&i.river){
     for(const unit of [...S.party,...e.foes]){
       if(!validWaypoints(unit))unit.route=landRoute(unit,unit.route.at(-1));
@@ -204,13 +205,20 @@ function crewSees(p){return S.party.some(m=>detects(m,p,CREW_SIGHT))}
 function inSight(foe){return foe.hp>0&&crewSees(foe)}
 function sheltered(m){return currentLand().cover.some(p=>dist(m,p)<=COVER)}
 function holdPosition(){
-  selected.forEach(j=>{const m=S.party[j];m.route=[];m.target=null;m.holding=true});
-  shoreTip=false;save();notify('Holding position • Defending against alerted foes',1.8);
+  for(const j of selected){
+    const m=S.party[j];m.route=[];m.holding=true;
+    if(!m.holdFire||!m.prepared){m.target=null;m.prepared=false}
+  }
+  shoreTip=false;save();notify('Holding position',1.8);
 }
-function alertBand(idx,focus){
+function setHoldFire(hold){
+  for(const j of selected)S.party[j].holdFire=hold;
+  shoreTip=false;save();notify(hold?'Holding fire • Tap a foe to aim':'Open fire',1.8);
+}
+function alertBand(idx,focus,stop=true){
   const e=currentLand(),band=e.bands[idx];
   if(band.alert||band.won)return;
-  band.alert=true;paused=true;shoreTip=false;
+  band.alert=true;if(stop)paused=true;shoreTip=false;
   log('Encountered '+band.name+' on '+active.name+'.');
   if(focus){if(dist(lead(),focus)>CREW_SIGHT.open)selectUnit(S.party.indexOf(focus));resetCamera(false)}
   discoverShore();
@@ -243,7 +251,7 @@ function patrols(e,pals,dt){
       }
       if(spotsCrew(f,pals))return true;
       // Older saves can have an attack queued before the band's first alert.
-      if(pals.some(m=>e.foes[m.target]===f)&&inSight(f)){alertBand(idx);return true}
+      if(pals.some(m=>!m.holdFire&&e.foes[m.target]===f)&&inSight(f)){alertBand(idx);return true}
     }
   }
   return false;
@@ -260,7 +268,7 @@ function victory(e,group){
 function flanking(attacker,target){
   const u=attacker.x-target.x,v=attacker.y-target.y;
   return alive().some(ally=>{
-    if(ally===attacker)return false;
+    if(ally===attacker||ally.holdFire)return false;
     const d=dist(ally,target);
     if(ally.gun?!inReach(ally,target):d>7)return false;
     return u*(ally.x-target.x)+v*(ally.y-target.y)<-.45*Math.hypot(u,v)*d;
@@ -321,7 +329,7 @@ function encounterHTML(){
 }
 function beginEncounter(e,l){
   S.event=e.loot.indexOf(l);l.deferred=true;shoreTip=false;
-  for(const m of alive())if(dist(m,l)<15){m.route=[];m.target=null}
+  for(const m of alive())if(dist(m,l)<15){m.route=[];m.target=null;m.prepared=false}
   save();show('encounter');
 }
 function markSites(count,main=false){
