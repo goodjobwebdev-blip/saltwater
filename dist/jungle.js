@@ -96,7 +96,10 @@ function setupJungle(i,e,beach){
 // This one-byte-per-pixel map belongs only to the active shore, never the save.
 const GROUND=0,JUNGLE=1,TRAIL=2,DEEP=3,BRIDGE=4,FORD=5;
 const terrainPace={[GROUND]:1,[JUNGLE]:.7,[TRAIL]:1.25,[DEEP]:0,[BRIDGE]:1,[FORD]:.5};
-function shorePace(unit){return terrainPace[active.terrain(unit.x,unit.y)]}
+function shorePace(unit){
+  const kind=active.terrain(unit.x,unit.y);
+  return kind===JUNGLE&&unit.skill==='pathfinder' ? .9 : terrainPace[kind];
+}
 function footpaths(i,e){
   const {w,h,seed}=i,stride=2*w+1,cells=new Uint8Array(stride*(2*h+1));
   const index=(x,y)=>(Math.round(y)+h)*stride+Math.round(x)+w;
@@ -186,7 +189,7 @@ function prepareShore(resume=false){
     }
   }
 }
-function discoverShore(){
+function discoverShore(scouting=true){
   const e=currentLand(),pals=alive();
   // Exploration is stored as a sparse set of brush centers, not pixel data.
   for(const p of pals){
@@ -196,7 +199,10 @@ function discoverShore(){
     if(!active.brushes.has(key)){
       active.brushes.add(key);e.explored.push(key);
     }
-    for(const l of [...e.loot,...e.cover])if(!l.seen&&spotsSite(p,l))l.seen=true;
+    for(const l of [...e.loot,...e.cover])if(!l.seen&&spotsSite(p,l)){
+      l.seen=true;
+      if(scouting)scoutDiscovery(p,l);
+    }
   }
   discoverRescue(e,pals);
 }
@@ -359,7 +365,7 @@ function chooseEvent(cmd){
   const e=currentLand(),l=e.loot[S.event],scene=scenes[l?.story||l?.kind];
   if(modal!=='encounter'||l?.done||!scene?.slice(2).some(a=>a[2]===cmd))return;
   if(cmd==='peace'&&S.gold<15||cmd==='spice'&&(S.gold<12||cargo()>capacity-2))return;
-  l.done=true;S.treasure++;let msg='',band;
+  l.done=true;S.treasure++;exploreSite(l);let msg='',band;
   if(cmd==='arm'){
     const mate=S.party.find(m=>!m.gun);
     if(mate){mate.gun=true;msg=mate.name+' now carries a pistol.'}

@@ -41,7 +41,7 @@ function payRansom(){
   S.gold-=RANSOM;r.paid=true;
   // Keep the indices of other bands and all outstanding attack orders stable.
   e.bands[r.group].won=true;
-  for(const f of e.foes)if(f.group===r.group){f.hp=0;f.route=[]}
+  for(const f of e.foes)if(f.group===r.group){f.hp=0;f.route=[];delete f.hitBy}
   for(const m of S.party)if(e.foes[m.target]?.group===r.group){
     if(!m.prepared)m.route=[];
     m.target=null;m.prepared=false;
@@ -90,6 +90,7 @@ function finishRescue(e,state){
   let msg;
   if(state==='saved'){
     S.gold+=RESCUE_REWARD;S.treasure++;
+    earnXP(S.party[r.guide],xpRewards.rescue);
     msg='Prisoner safe at the beach! +'+RESCUE_REWARD+' gold';
   }else if(state==='abandoned')msg='Left the prisoner behind. Rescue abandoned.';
   else if(state==='defeated')msg='Crew defeated. Rescue failed.';

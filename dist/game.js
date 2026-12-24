@@ -5,7 +5,7 @@ let S,isles,active=null,town=null,selected=[],paused=false,modal='',tab='Market'
 let notice='',until=0,travelTip=true,shoreTip=true,fx=[],portMsg='',selectedPort=null;
 let lastBattleInfo='',lastObjective='',grouping=false;
 const labels=['Sol','Kit','Bo','Nell','Pip','Mar','Juno','Rey','Finn','Lux','Uma','Tess','Ada'];
-const hired=(j,gun=false,role=j?'sailor':'captain')=>({name:labels[j],role,gun,hp:j?3:5,max:j?3:5});
+const hired=(j,gun=false,role=j?'sailor':'captain')=>({name:labels[j],role,gun,xp:0,skill:null,hp:j?3:5,max:j?3:5});
 const cargo=()=>S.cargo.reduce((a,b)=>a+b,0);
 const here=()=>isles[S.moor];
 const alive=()=>S.party.filter(p=>p.hp>0);
@@ -21,6 +21,7 @@ function restore(){
     if(raw){S=JSON.parse(raw);isles=world(S.seed);travelTip=!S.visited.length;
       S.party.forEach((m,j)=>{
         m.role??=j?'sailor':'captain';
+        m.xp??=0;m.skill??=null;
         if(S.ashore&&!m.hp)clearOrders(m);
       });
       // A pre-river voyage may have anchored without going ashore.
@@ -28,7 +29,7 @@ function restore(){
       town=null;
       if(S.town&&!S.ashore&&here()?.town)prepareTown(S.town);
       else delete S.town;
-      if(S.ashore){prepareShore(true);selectAll();paused=true;discoverShore()}
+      if(S.ashore){prepareShore(true);selectAll();paused=true;discoverShore(false)}
       return;
     }
   }catch(e){saveOK=false}
@@ -213,7 +214,7 @@ function land(){
     let f=freeSpot(i,formation(start,j,S.party.length),S.party.slice(0,j),5.6);
     Object.assign(p,f,{route:[],target:null,cool:.1+j*.1,shield:false,holding:false,holdFire:false,prepared:false});
   });
-  selectAll();discoverShore();resetCamera();save();notify(i.name+' • Follow the trails',2.6);
+  selectAll();discoverShore(false);resetCamera();save();notify(i.name+' • Follow the trails',2.6);
 }
 function embark(lost=false){
   if(!active)return;
@@ -332,7 +333,8 @@ function moveSelection(p,foe=null){
   resetCamera(false);save();updateHUD();
 }
 function findLoot(l){
-  l.done=true;S.treasure++;
+  if(l.done)return;
+  l.done=true;S.treasure++;exploreSite(l);
   let msg;
   if(l.kind==='spring'){
     healCrew();msg='Fresh spring! All crew healed.';
@@ -392,7 +394,7 @@ function shoreTick(dt){
       if(!focus)target=autoTarget(m,targets);
     }
     if(!m.cool&&target&&inReach(m,target)&&(bad||inSight(target))){
-      m.cool=m.gun?reloadTime(bad):(bad?1.8:1.03);
+      m.cool=m.gun?reloadTime(m,bad):(bad?1.8:1.03);
       const covered=bad&&m.gun&&sheltered(target);
       const blocked=covered&&!target.shield;
       if(covered)target.shield=!target.shield;
@@ -400,7 +402,10 @@ function shoreTick(dt){
       if(!blocked)target.hp=Math.max(0,target.hp-(flank?2:1));
       fx.push({x:m.x,y:m.y,tx:target.x,ty:target.y,foe:bad?m:target,gun:m.gun,life:flank?.55:.27,bad,blocked,flank});
       if(bad&&m.gun&&target.hp&&target.gun)seekCover(m,target);
-      if(!target.hp&&!bad)victory(e,target.group);
+      if(!bad){
+        combatHit(m,target);
+        if(!target.hp)victory(e,target.group);
+      }
       if(!target.hp&&bad&&target!==prisoner){
         incapacitate(target);
         notify(target.name+' is down. '+(S.party.some(canTreat)?'Select a medic, then tap the fallen sailor.':'Rest at a port to recover.'));
@@ -466,11 +471,13 @@ const row=(text,sub,buttons='',img='')=>'<div class="row">'+(img?ico(img):'')+'<
 function updateHUD(){
   document.body.classList.toggle('ashore',!!active);
   document.body.classList.toggle('in-town',!!town);
-  const title=S.party[0];
-  markup($('#health'),Array.from({length:5},(_,i)=>ico(i<title.hp?'heart':'empty')).join(''));
-  $('#captain').title='Captain '+title.name+' • '+title.hp+'/5 health';
+  const title=S.party[0],ready=S.party.filter(promotionReady);
+  const promotion=ready.length?'Promote '+(ready.length===1?ready[0].name:ready.length):'';
+  markup($('#health'),Array.from({length:title.max},(_,i)=>ico(i<title.hp?'heart':'empty')).join(''));
+  $('#captain').title='Captain '+title.name+' • '+title.hp+'/'+title.max+' health';
   markup($('#resources'),button('log',ico('coin')+S.gold,'coins',false,S.gold+' gold')+
-    button('crew',ico('people')+alive().length+'/'+S.party.length,'',false,alive().length+' healthy out of '+S.party.length+' crew')+
+    button('crew',ico('people')+alive().length+'/'+S.party.length+(promotion?'<span class="promote">'+promotion+'</span>':''),
+      '',false,alive().length+' healthy out of '+S.party.length+' crew'+(promotion?' • '+promotion:''))+
     button('cargo',ico('crate')+cargo()+'/'+capacity,'',false,cargo()+' of '+capacity+' cargo spaces used')+
     button('log',ico('sun')+'Day '+S.day,'',false,'Voyage day '+S.day));
   markup($('#pause'),ico(paused?'play':'pause'));$('#pause').ariaLabel=paused?'Resume':'Pause';$('#pause').title=paused?'Resume (Space)':'Pause (Space)';
@@ -546,7 +553,10 @@ function portHTML(i){
   return summary+nav+content+'<div id="outcome" role="status">'+portMsg+'</div>';
 }
 function crewHTML(port=false){
-  return S.party.map((m,j)=>row(roleBadge(m.role)+(j?'':'Captain ')+m.name+specialty(m),m.hp+'/'+m.max+' health • '+(m.gun?'Pistol':'Cutlass'),port&&!m.gun?button('equip-'+j,'Pistol 40','soft',S.gold<40):'',m.gun?'gun':'sword')).join('');
+  return S.party.map((m,j)=>row(roleBadge(m.role)+(j?'':'Captain ')+m.name+specialty(m),
+    m.hp+'/'+m.max+' health • '+(m.gun?'Pistol':'Cutlass')+'<br>'+experienceHTML(m),
+    port&&!m.gun?button('equip-'+j,'Pistol 40','soft',S.gold<40):'',m.gun?'gun':'sword')+
+    promotionHTML(m,j)).join('');
 }
 function journal(){
   return '<div class="summary">'+ico('coin')+'<span>'+S.gold+' gold</span>'+ico('anchor')+S.visited.length+'/'+isles.length+' visited</div>'+
@@ -560,13 +570,14 @@ function guide(){
     '<h2>In town</h2><p>Enter town from a moored ship. Tap a road to walk or a roof to visit. Pause to change orders or use Hold to stop. Tap Board ship to walk back to the quay. Only rest and dock work cost a day.</p>'+
     '<h2>On foot</h2><p>Gold is your captain, blue is your crew and red marks enemies. Select a dot or crew button, then click a destination or enemy. Pick All to regroup. Follow tan trails to ? encounters and X finds. Tap each bend to stay on the trail or cut across the dark jungle. Trails boost walking speed by 25% and dense jungle slows it by 30% for both sides. The island map shows explored ground. Click it to send your selection ahead. You can return to your ship from anywhere.</p>'+
     '<h2>Specialists</h2><p>Visit port and open Crew. A scout (diamond) spots foes and sites sooner, even in jungle. Weapon range stays the same.</p>'+
-    '<p>Select one medic (cross), then tap a fallen sailor or their crew button. The medic walks over and needs '+TREAT_SECONDS+' seconds to restore 1 HP. Moving, attacking, Hold or an alerted foe in striking range interrupts care. Rest at an inn to refill each medic’s single dressing.</p>'+
+    '<p>Select one medic (cross), then tap a fallen sailor or their crew button. The medic walks over and needs '+TREAT_SECONDS+' seconds to restore 1 HP, or 2 seconds with Field surgeon. Moving, attacking, Hold or an alerted foe in striking range interrupts care. Rest at an inn to refill each medic’s single dressing.</p>'+
+    '<h2>Veterans</h2><p>Search sites, help defeat enemies or guide a prisoner to safety to earn XP. Scouts earn XP for distant discoveries and medics for completed treatments. At '+PROMOTION_XP+' XP, open Crew to choose one permanent skill.</p>'+
     '<h2>River crossings</h2><p>Deep water blocks movement. Tap the wooden bridge for normal speed or look for pale water and stones. A ford slows both sides to half speed. Both crossings leave you exposed. Scout for guards from the leaves, then tap the far bank beyond your chosen crossing.</p>'+
     '<h2>Rescue at the outpost</h2><p>Reach the pink prisoner unseen, pay nearby guards or defeat them. The prisoner follows the sailor who frees them. Protect them on the way back to the white landing. To beach sends your selection there. Bring the prisoner and a living sailor back for '+RESCUE_REWARD+' gold. Boarding early ends the escort.</p>'+
     '<h2>Scouting</h2><p>Send one sailor ahead and use Hold to watch. The crew shares sightings. A leaf marks a sailor in dense jungle. Pause to see how far guards can spot you. Gold dots mark their reach on open ground and trails. Inside the green dotted line they can spot you even in jungle. Your crew waits until spotted or ordered to attack.</p>'+
     '<h2>Clear shots</h2><p>Pause and select one sailor with a pistol. White dashes show your 34-unit reach and red dashes show enemy range. Up to three enemies in range get firing lines. Green means clear. An orange cross marks the first rock or ruin wall blocking fire in both directions.</p>'+
     '<p>Walk around the stone to shoot. Climb on top and you are exposed. Rivers, plants and small stones let shots through. A shield circle stops every other incoming pistol shot that gets past the rock.</p>'+
-    '<p>Tap a visible enemy to pursue and look for a clear angle. Hold stops movement. A gold ring fills as a pistol reloads, then turns into a mint dot. Your crew needs 1.55 seconds. An enemy may duck behind stone during a 2.45-second reload.</p>'+
+    '<p>Tap a visible enemy to pursue and look for a clear angle. Hold stops movement. A gold ring fills as a pistol reloads, then turns into a mint dot. Your crew needs 1.55 seconds, or 1.25 with Marksman. An enemy may duck behind stone during a 2.45-second reload.</p>'+
     '<h2>Ambushes</h2><p>Pause and select a sailor. Tap + to add or remove others, then + again to finish. Hold Fire marks them with two bars. They can move and reload but won’t shoot or swing a cutlass. Tap a visible foe to aim quietly. Guards can still spot you and pause the game.</p>'+
     '<p>Select your shooters and choose Open Fire. Resume for a volley at visible targets. Hold keeps them in place. Sailors without a target defend against alerted foes.</p>'+
     '<p>Attack with a cutlass while another sailor covers the far side to deal double damage. A pistol needs a clear line to help. Wounded sailors recover at an inn. Losing the whole party costs 10% of your gold.</p>'+
@@ -587,7 +598,7 @@ function show(mode){
     html=info?'<p>'+info+'</p>':portHTML(here());
   }
   if(mode==='crew'){
-    title='Your crew';img='people';html='<p class="small">Gold marks your captain. Blue marks your sailors. Visit a port to heal, recruit or buy pistols.</p>'+crewHTML();
+    title='Your crew';img='people';html='<p class="small">Earn '+PROMOTION_XP+' XP on expeditions to choose a permanent skill. Visit a port to heal, recruit or buy pistols.</p>'+crewHTML();
   }
   if(mode==='cargo'){
     title='Cargo hold';img='crate';html='<p>'+cargo()+' of '+capacity+' spaces used.</p>'+goods.map((g,j)=>row(g,'',S.cargo[j]+' units')).join('')+
@@ -625,6 +636,9 @@ function show(mode){
   box.scrollTop=old===mode?previous:0;
   if(mode==='chart'){if(active)drawLocalChart();else drawChart()}
   if(old!==mode)box.querySelector('.close').focus({preventScroll:true});
+  if(mode==='crew'&&!old&&box.scrollHeight>box.clientHeight){
+    box.querySelector('.promotion')?.scrollIntoView({block:'nearest'});
+  }
 }
 function pause(){
   if(modal){closeModal();return}
@@ -632,7 +646,7 @@ function pause(){
   paused=!paused;save();updateHUD();
 }
 function action(cmd,shift){
-  const [a,k]=cmd.split('-'),j=Number(k);
+  const [a,k,skill]=cmd.split('-'),j=Number(k);
   if(['guide','log','cargo','crew','chart','new'].includes(a)){show(a);return}
   switch(a){
     case 'close':closeModal();break;
@@ -651,6 +665,7 @@ function action(cmd,shift){
     case 'group':grouping=!grouping;notify(grouping?'Tap sailors to add or remove • + to finish':'Group selected',2);break;
     case 'select':selectUnit(j,shift||grouping);resetCamera(false);break;
     case 'treat':orderTreatment(j);break;
+    case 'promote':if(modal==='crew'||modal==='port')promote(j,skill);break;
     case 'hold':if(town)townOrder(null);else holdPosition();break;
     case 'holdfire':setHoldFire(true);break;
     case 'openfire':setHoldFire(false);break;

@@ -42,8 +42,29 @@ test('Bo ransoms and escorts the Turtle Atoll prisoner across the ford', async (
   await activate(button(page, 'Resume'));
   await expect(button(page, '170 gold')).toBeVisible({ timeout: 45_000 });
   await expect(beach).toBeHidden();
+
+  // Bo did the escort. The crew who waited at the beach earn nothing.
+  const promote = page.getByRole('button', { name: /Promote Bo/ });
+  await expect(promote).toBeVisible();
+  await page.reload();
+  await activate(promote);
+  const crew = page.getByRole('dialog', { name: 'Your crew' });
+  await expect(crew.getByText('0/3 XP', { exact: false })).toHaveCount(4);
+  await expect(crew).toContainText('3 XP • Promotion ready');
+  await expect(crew.getByRole('button', { name: /^Teach Bo / })).toHaveCount(2);
+  await expect(crew.getByRole('button', { name: /^Teach Bo Marksman/ })).toBeInViewport();
+  await capture(page, 'promotion');
+  await activate(crew.getByRole('button', { name: /^Teach Bo Marksman/ }));
+  await expect(crew).toContainText('3 XP • Marksman');
+  await expect(crew.getByRole('button', { name: /^Teach / })).toHaveCount(0);
+  await activate(button(page, 'Close'));
+  await expect(promote).toHaveCount(0);
   await activate(button(page, 'Board ship'));
   await activate(button(page, 'Go ashore'));
   await expect(button(page, '170 gold')).toBeVisible();
   await expect(page.locator('.objective')).toHaveCount(0);
+  await page.reload();
+  await activate(button(page, 'Captain and crew'));
+  await expect(crew).toContainText('3 XP • Marksman');
+  await expect(crew).not.toContainText('Promotion ready');
 });
