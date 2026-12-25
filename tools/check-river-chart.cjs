@@ -17,7 +17,7 @@ function querySelector(key){
   return controls.get(key);
 }
 const documentStub={body:element(),querySelector,createElement:element,addEventListener:noop};
-const game=['world','art','game','jungle','rivers','combat','specialists','veterans','rescue','jungledraw','view']
+const game=['world','art','game','jungle','trails','rivers','combat','specialists','veterans','rescue','jungledraw','view']
   .map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 new Function('document','window','localStorage','assert','devicePixelRatio','setInterval','requestAnimationFrame',
   game+'\n'+tests.toString()+'\ntests();')(
@@ -76,7 +76,7 @@ function tests(){
     riverMouths({fillRect(x,y){
       const d=i.z(x,y);
       assert(d>=-2.5&&d<=7);
-      assert(river.tile(x*SHORE,y*SHORE));
+      assert(river.tile(x*active.shoreScale,y*active.shoreScale));
       if(Math.abs(d)<1)mouths.add(Math.sign(vertical?y:x));
     }},i,attempt);
     assert.deepEqual(mouths,new Set([-1,1]));
@@ -92,6 +92,8 @@ function tests(){
     land();assert.equal(currentLand().river,attempt);embark();
   }
 
+  const live=newShoreSpec;
+  newShoreSpec=()=>({generation:1,shoreScale:3});
   start(941768);
   check('Emerald Bay',null);
   check('Brinebay',null); // Port that would pass the roll.
@@ -125,6 +127,37 @@ function tests(){
   start(52690);reach('Fern Key');
   confirm('Fern Key',5,false);
 
+  // Restore an unversioned river alongside an ungenerated island. The
+  // next chart and both mouths must use each coast's own walking scale.
+  const fern=S.land[here().id];
+  delete fern.generation;delete fern.shoreScale;
+  newShoreSpec=live;
+  save();restore();check('Fern Key','confirmed');
+  land();assert.equal(active.shoreScale,3);assert.equal(currentLand().river,5);embark();
+  reach('Driftwood Atoll');land();assert.equal(active.shoreScale,6);embark();
+  save();restore();
+  assert.equal(S.land[island('Fern Key').id].shoreScale,3);
+  assert.equal(S.land[island('Driftwood Atoll').id].shoreScale,6);
+
+  start(941768);reach('Emerald Bay');reach('Turtle Atoll');
+  confirm('Turtle Atoll',5,true);
+  start(941768);reach('Emerald Bay');reach('Orchid Cay');
+  confirm('Orchid Cay',2,true);
+  start(52690);reach('Driftwood Atoll');
+  confirm('Driftwood Atoll',1,true);
+  start(52690);reach('Fern Key');
+  confirm('Fern Key',1,false);
+
+  // A generation 2 survey can also exhaust its attempts. Never retry
+  // a saved dry result, even if the ship approaches from another angle.
+  start(2395);reach('Sable Bay');reach('Moon Atoll');
+  check('Moon Atoll','possible');
+  land();assert.equal(active.shoreScale,6);assert(!active.river);embark();
+  check('Moon Atoll',null);save();restore();
+  reach('Parrot Key');reach('Moon Atoll');check('Moon Atoll',null);
+  const attempts=channels;
+  land();assert(!active.river);assert.equal(channels,attempts);embark();
+
   start(52690);reach('Driftwood Atoll');
   delete S.legacyCoasts;save();restore();
   assert(S.legacyCoasts.includes(here().id));
@@ -133,5 +166,5 @@ function tests(){
   delete S.legacyCoasts;save();restore();
   check('Driftwood Atoll',null);
   land();assert(!active.river);
-  console.log('River chart, landings, both mouth orientations and save compatibility passed (941768, 52690).');
+  console.log('River chart, landings, both mouth orientations and save compatibility passed (941768, 52690, 2395).');
 }

@@ -251,21 +251,21 @@ function windmill(c,x,y){
 // Find the actual centerline crossings on shore, then sample the channel
 // at sea-pixel centers in a short strip across the beach and surf.
 function riverMouths(c,i,attempt){
-  const shore=shoreIsland(i),{point,row,limit}=riverChannel(shore,attempt);
+  const shore=shoreIsland(i),scale=shore.shoreScale,{point,row,limit}=riverChannel(shore,attempt);
   let inland=false;
   for(let t=-limit;t<=limit;t++){
     const bed=row(t),mid=point((bed.lo+bed.hi)/2,t);
     const land=shore.z(mid.x,mid.y)>=0;
     if(land===inland)continue;
     inland=land;
-    const mouth=Math.round(t/SHORE);
+    const mouth=Math.round(t/scale);
     for(let v=mouth-9;v<=mouth+9;v++){
-      const {lo,hi}=row(v*SHORE);
-      for(let u=Math.ceil(lo/SHORE);u<=hi/SHORE;u++){
+      const {lo,hi}=row(v*scale);
+      for(let u=Math.ceil(lo/scale);u<=hi/scale;u++){
         const {x,y}=point(u,v),d=i.z(x,y);
         if(d< -2.5||d>7)continue;
-        const edge=Math.min(u*SHORE-lo,hi-u*SHORE);
-        box(c,d< -1?'#67ddeb':edge<SHORE?'#33c7cb':d<1?'#159fcb':'#137bb7',x,y);
+        const edge=Math.min(u*scale-lo,hi-u*scale);
+        box(c,d< -1?'#67ddeb':edge<scale?'#33c7cb':d<1?'#159fcb':'#137bb7',x,y);
       }
     }
   }

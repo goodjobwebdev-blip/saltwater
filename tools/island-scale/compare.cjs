@@ -6,25 +6,27 @@ const path = require('node:path');
 const voyages = [
   ['Roseport'],
   ['Palm Bay'],
+  ['Pearl Cay'],
+  ['Brinebay'],
   ['Emerald Bay', 'Turtle Atoll'],
   ['Emerald Bay', 'Orchid Cay'],
   ['Cinder Cay']
 ];
-const factors = [3, 6, 9];
+const factors = [3, 6];
 const rows = [];
 
-function measure(legs, factor) {
+function measure(legs, factor, trials = 3) {
   const script = path.join(__dirname, 'probe.cjs');
   const times = [];
   let reference;
-  for (let trial = 0; trial < 3; trial++) {
+  for (let trial = 0; trial < trials; trial++) {
     const json = execFileSync(process.execPath, [script, factor, ...legs], { encoding: 'utf8' });
     const { landingMs, routeMs, worstMs, ...result } = JSON.parse(json);
     times.push({ landingMs, routeMs, worstMs });
     reference ??= result;
     assert.deepEqual(result, reference, 'Non-repeatable shore result');
   }
-  const median = key => times.map(t => t[key]).sort((a, b) => a - b)[1];
+  const median = key => times.map(t => t[key]).sort((a, b) => a - b)[Math.floor(trials / 2)];
   return { ...reference, landing: median('landingMs'), batch: median('routeMs'), slowest: median('worstMs') };
 }
 
@@ -62,9 +64,9 @@ for (const row of rows.filter(r => r.factor === 3)) {
     '· ship (' + pos(row.arrival) + ')');
 }
 console.log();
-table(['Span (E–W × N–S)', 'Spawn', 'Camp s', 'Chest s', 'Gap s', 'Longest gap', 'Sites / out / back'],
+table(['Span (E–W × N–S)', 'Spawn', 'Camp s', 'Chest s', 'Gap s', 'Ridge gap s', 'Hollow gap s', 'Longest direct gap', 'Sites / out / back'],
   r => [size(r.eastWest, r.northSouth), pos(r.home), fixed(r.walk.camp), fixed(r.walk.total),
-    fixed(r.walk.gap), r.walk.stretch, [r.sites.length, r.outbound, r.returns].join(' / ')]);
+    fixed(r.walk.gap), r.ridge ? fixed(r.ridge.gap) : '—', r.hollow ? fixed(r.hollow.gap) : '—', r.walk.stretch, [r.sites.length, r.outbound, r.returns].join(' / ')]);
 table(['Eligible', 'Roll', 'Chart before → after', 'Attempt', 'Bridge', 'Ford', 'Watch', 'Mouths on landing & reload', 'Patrol'],
   r => [yes(r.eligible), yes(r.roll), (r.before || 'none') + ' → ' + (r.after || 'none'),
     r.attempt || '—', pos(r.bridge), pos(r.ford), r.attempt ? yes(r.guarded) : '—',
@@ -76,7 +78,25 @@ for (const r of rows.filter(r => r.name === 'Roseport')) {
 console.log();
 table(['Land ms', 'All site routes ms', 'Slowest route ms', 'Grid px', 'Terrain est. MiB', 'Canvases est. MiB'], r => {
   const cells = r.width * r.height;
+  const fog = Math.ceil(r.width / r.fogScale) * Math.ceil(r.height / r.fogScale);
   const mib = bytes => fixed(bytes / 2 ** 20);
   return [fixed(r.landing), fixed(r.batch), fixed(r.slowest), size(r.width, r.height),
-    mib(cells), mib(4 * (2 * cells + 161 ** 2))];
+    mib(cells), mib(4 * (cells + fog + 161 ** 2 + 300 * 180))];
 });
+
+// Use direct approaches for the world sweep, including Turtle and Orchid.
+// Reuse the matched measurements only when the voyage was also direct.
+const fs = require('node:fs');
+const world = new Function(fs.readFileSync(path.join(__dirname, '../../dist/world.js'), 'utf8') + '\nreturn world(941768);')();
+const direct = world.map(({ name }) => rows.find(r => r.factor === 6 && r.course.length === 1 && r.name === name)
+  || measure([name], 6, 1));
+console.log('Direct voyages · world 941768 · generation 2');
+console.log('| Island | Camp s | Direct gap s | Ridge gap s | Hollow gap s |');
+console.log('| --- | --- | --- | --- | --- |');
+for (const r of direct) {
+  console.log('|', r.name, '|', fixed(r.walk.camp), '|', fixed(r.walk.gap), '|', fixed(r.ridge.gap), '|', fixed(r.hollow.gap), '|');
+}
+for (const route of ['walk', 'ridge', 'hollow']) {
+  const long = direct.filter(r => r[route].gap > 15);
+  console.log(route, 'over 15 s:', long.length + '/' + direct.length, long.map(r => r.name).join(', '));
+}

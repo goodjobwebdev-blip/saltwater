@@ -10,7 +10,7 @@ function querySelector(key) {
   return controls.get(key);
 }
 const documentStub = {body: querySelector('body'), querySelector, addEventListener(type,fn) { this[type]=fn }};
-const game = ['world','game','jungle','rivers','combat','specialists','veterans','rescue','jungledraw','town','townmap','townvisit'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
+const game = ['world','game','jungle','trails','rivers','combat','specialists','veterans','rescue','jungledraw','town','townmap','townvisit'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 const suite = `
 function resetCamera() {}
 function layoutTown() { town.map={drawCourse(){}} }
@@ -176,7 +176,12 @@ function tests() {
       try{survey(e,spawn)}catch(error){
         geographyFailures++;console.error('Geography',S.seed,i.name,error.message);
       }
-      assert(active.rx===3*i.rx&&active.ry===3*i.ry);
+      assert(active.rx===6*i.rx&&active.ry===6*i.ry);
+      assert.equal(e.shoreScale,6);assert.equal(e.generation,2);
+      assert(e.trails&&e.trails.hollow.length>=3&&e.trails.ridge.length>=3);
+      assert.equal(e.loot[e.trails.tower].kind,'tower');
+      assert(!e.loot.some(l=>l.kind==='patrol')||!i.town&&i.rx>55);
+      assert.equal(riverEligible(i),!i.town&&i.rx>=55&&i.ry>=30);
       if(e.foes.some(u=>dist(u,spawn)<41))noLanding++;
       assert(e.loot.some(l=>l.kind==='camp'&&l.seen));
       assert(e.loot.length>=5);
@@ -237,6 +242,8 @@ function tests() {
         S.ship.y=port.y+2*port.ry*Math.sin(a);
         delete S.land[port.id];
         land();
+        assert.equal(currentLand().shoreScale,6);
+        assert(currentLand().loot.every(site=>dist(active.gate,site)>=GATE_CLEARANCE));
         gate??=active.gate;
         assert.deepEqual(active.gate,gate,port.name+' gate moved with landing');
         assert.deepEqual(inlandGate(active,currentLand().loot),gate,port.name+' gate moved on reload');
@@ -340,6 +347,41 @@ function tests() {
   }
   testTownGates();
 
+  // The coordinate-specific tactical drills below are also regression
+  // fixtures for the old generator, down to individual pixels of cover.
+  const currentSpec=newShoreSpec;
+  const legacySpec=()=>({generation:1,shoreScale:3});
+  // A pre-I01 expedition can be saved inside town with a parked shore.
+  // Restoring it should keep the old gate, beach, discoveries and crew XP.
+  {
+    newShoreSpec=legacySpec;
+    start(941768);assert(runSea(isles[0]));enterTown();
+    walkTo({point:town.plan.gate,exit:'gate'});action('leave');
+    newShoreSpec=currentSpec;
+    const old=currentLand(),gate=copyPos(active.gate);
+    Object.assign(S.party[2],{xp:3,skill:'marksman'});
+    action('gate');assert(town?.shore);
+    delete old.generation;delete old.shoreScale;
+    save();const snapshot=structuredClone(S);
+    restore();assert(town?.shore&&town.shore.shoreScale===3);
+    assert.deepEqual(town.shore.gate,gate);
+    Object.assign(snapshot.land[S.moor],{generation:1,shoreScale:3});
+    assert.deepEqual(S,snapshot);
+    roundTrip();updateHUD();
+    walkTo({point:town.plan.gate,exit:'gate'});action('leave');
+    assert.deepEqual(active.gate,gate);
+    assert.equal(S.party[2].skill,'marksman');
+    assert.equal(S.party[2].xp,3);
+    embark();
+  }
+  newShoreSpec=legacySpec;
+  function restoreUnversioned(){
+    const snapshot=structuredClone(S);
+    delete currentLand().generation;delete currentLand().shoreScale;
+    save();restore();
+    assert(paused&&active.shoreScale===3);
+    assert.deepEqual(S,snapshot);
+  }
   start(374994);
   const briar=isles[1];
   assert.equal(briar.name,'Briar Cay');assert(runSea(briar));land();
@@ -636,7 +678,7 @@ function tests() {
     assert.deepEqual(lines,[copyPos(target),copyPos(target)]);
     action('openfire');shoreTick(1);
     assert(paused&&!land.bands[0].alert&&target.hp===4&&!fx.length);
-    roundTrip();pause();shoreTick(1/30);
+    restoreUnversioned();pause();shoreTick(1/30);
     const hit=currentLand().foes[0];
     assert.equal(hit.hp,2);assert.equal(fx.length,2);
     assert(fx.every(effect=>effect.foe===hit&&!effect.bad&&effect.gun));
@@ -1059,7 +1101,7 @@ function tests() {
           assert.equal(shorePace(p),tile===FORD?.5:1);
           if(reload&&!restored){
             assert(p.route.length&&S.party[mission().guide].route.length);
-            roundTrip();assert(!written.includes('"terrain"'));
+            restoreUnversioned();assert(!written.includes('"terrain"'));
             assert.equal(mission().guide,2);assert(S.party[2].holdFire);
             assert.deepEqual(copyPos(mission().prisoner),from);
             pause();restored=true;continue;
@@ -1412,6 +1454,104 @@ function tests() {
     assert.equal(lead().xp,5);assert(!lead().dressing);
   }
   console.log('Verified combat assists, exploration, promotion choices, all four skills and persistent veterans.');
+
+  newShoreSpec=currentSpec;
+  // A fresh two-leg Turtle landing now has a watched bridge. Approach the
+  // prisoner from the south and take the same unguarded ford home.
+  start(941768);
+  for(const name of ['Emerald Bay','Turtle Atoll'])assert(runSea(isles.find(i=>i.name===name)));
+  land();selectUnit(2);setHoldFire(true);
+  {
+    const mission=()=>currentLand().rescue;
+    const west={x:-114,y:152},east={x:108,y:152};
+    const post=currentLand().loot[mission().site];
+    let reloaded=false;
+    for(const goal of [west,east,post,east,west,S.start]){
+      if(paused)pause();
+      if(dist(goal,S.start)===0)action('beach');else order(goal);
+      assert(lead().route.length);
+      for(let n=0;n<2000&&(lead().route.length||dist(goal,S.start)===0&&mission().prisoner);n++){
+        shoreTick(1/30);
+        assert(!modal&&active&&alive().length===5);
+        if(paused){
+          if(mission().state==='escort')break;
+          assert(canPay(currentLand(),mission()));
+          action('ransom');assert.equal(S.gold,95);pause();
+        }
+        const p=mission().prisoner;
+        if(!reloaded&&p&&active.terrain(p.x,p.y)===FORD){
+          assert.equal(shorePace(p),.5);assert(p.route.length&&lead().route.length);
+          roundTrip();selectUnit(2);assert(lead().holdFire);
+          assert.deepEqual(mission().prisoner,p);assert.equal(currentLand().shoreScale,6);
+          reloaded=true;pause();
+        }
+      }
+      assert(dist(lead(),goal)<6);
+      if(goal===post)assert.equal(mission().state,'escort');
+    }
+    assert(reloaded);assert.equal(mission().state,'saved');
+    assert.equal(S.gold,170);roundTrip();embark();land();
+    assert.equal(S.gold,170);assert.equal(mission().state,'saved');
+    assert.deepEqual(S.party.map(m=>m.xp),[0,0,xpRewards.rescue,0,0]);
+  }
+  console.log('Verified factor 6 ransom, mid-ford escort reload and one-time extraction.');
+
+  // Resolve a real fork, follow the ridge and unlock a physical shortcut.
+  start(941768);assert(runSea(isles[0]));land();selectUnit(2);
+  {
+    const e=currentLand(),{ridge,hollow,tower}=e.trails;
+    const camp=e.loot[ridge[0]],watch=e.loot[tower];
+    const approach=l=>{
+      order(l);
+      for(let n=0;n<1000&&!modal&&lead().route.length;n++)shoreTick(1/30);
+      assert(dist(lead(),l)<=6);
+    };
+    approach(camp);assert.equal(modal,'encounter');
+    assert(e.loot[ridge[1]].marked&&e.loot[hollow[1]].marked);
+    chooseEvent('map');
+    const before=active.terrain;
+    for(const k of ridge.slice(1,-1)){
+      assert(mappedSite(e,e.loot[k]));
+      approach(e.loot[k]);assert(e.loot[k].done&&!modal);
+    }
+    assert(watch.done);assert.equal(S.gold,120);
+    const earned=S.party[2].xp;
+    assert.equal(earned,(ridge.length-1)*xpRewards.site);
+    assert.equal(active.terrain(active.gate.x,active.gate.y),TRAIL);
+    const improved=[];
+    for(let j=1;j<100;j++){
+      const x=camp.x+(watch.x-camp.x)*j/100,y=camp.y+(watch.y-camp.y)*j/100;
+      if(before(x,y)!==TRAIL&&active.terrain(x,y)===TRAIL)improved.push({x,y});
+    }
+    assert(improved.length>50);
+    modal='chart';action('camp');assert.deepEqual(lead().route.at(-1),copyPos(camp));
+    roundTrip();assert(!written.includes('"terrain"')&&!written.includes('"tiles"'));
+    embark();land();assert.deepEqual(currentLand().loot,e.loot);
+    assert(improved.every(p=>active.terrain(p.x,p.y)===TRAIL));
+    assert.equal(S.party[2].xp,earned);
+    const first=currentLand();
+    embark();start(941768);assert(runSea(isles[0]));land();
+    assert.deepEqual(currentLand().trails,first.trails);
+    assert.deepEqual(currentLand().loot.map(copyPos),first.loot.map(copyPos));
+    // The hollow has a separate payoff, with no added purse or combat band.
+    const fresh=currentLand();
+    selectUnit(2);approach(fresh.loot[ridge[0]]);chooseEvent('map');
+    S.party[2].hp=1;
+    for(const k of hollow.slice(1,-1)){
+      const site=fresh.loot[k];
+      assert(mappedSite(fresh,site));
+      approach(site);
+      if(site.kind==='supplies')assert.equal(S.party[2].hp,2);
+      if(site.kind==='grove'){
+        assert.equal(modal,'encounter');chooseEvent('heal');
+        assert.equal(S.party[2].hp,3);
+      }
+      assert(site.done);
+    }
+    assert.equal(S.gold,120);assert.equal(fresh.bands.length,0);
+    roundTrip();
+  }
+  console.log('Verified repeatable forks, clues and the saved watchtower shortcut.');
 
   // A walkable destination isolated by a completely blocked strip. The
   // generic sea solver returns its best effort, which shore orders must reject.

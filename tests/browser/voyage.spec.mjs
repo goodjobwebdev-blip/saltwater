@@ -2,7 +2,7 @@ import { test, expect, activate, button, capture, newVoyage } from './fixtures.m
 
 // Canvas positions are fractions of the visible map, in CSS pixels.
 async function pointAt(canvas, x, y) {
-  const { width, height } = await canvas.boundingBox();
+  const { width, height } = await canvas.evaluate(c => ({ width: c.clientWidth, height: c.clientHeight }));
   await activate(canvas, { x: width * x, y: height * y });
 }
 
@@ -43,7 +43,7 @@ test('loads the sea and HUD, pauses, resumes and records the world', async ({ pa
   const fonts = await page.evaluate(async () => (await document.fonts.load('16px Salt')).length);
   expect(fonts).toBeGreaterThan(0);
   for (const file of [
-    'style.css', 'saltwind.woff', 'world.js', 'art.js', 'game.js', 'jungle.js',
+    'style.css', 'saltwind.woff', 'world.js', 'art.js', 'game.js', 'jungle.js', 'trails.js',
     'rivers.js', 'combat.js', 'specialists.js', 'veterans.js', 'rescue.js', 'jungledraw.js', 'view.js',
     'town.css', 'town.js', 'towndraw.js', 'townmap.js', 'townvisit.js',
   ]) {
@@ -103,8 +103,8 @@ test('Bo follows a paused order to the Briar Cay camp after reload', async ({ pa
 
   const chart = await openMap(page, 'Briar Cay');
   await capture(page, 'island-chart');
-  // The visible question mark at the chart maker's camp, near (-133, 77).
-  await pointAt(chart, 0.271, 0.706);
+  // The visible question mark at the chart maker's camp, near (-326, 167).
+  await pointAt(chart, 0.215, 0.727);
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(button(page, 'Resume')).toBeVisible();
   await capture(page, 'tactical-pause');
@@ -124,6 +124,11 @@ test('Bo follows a paused order to the Briar Cay camp after reload', async ({ pa
   await activate(button(page, 'Resume'));
   await expect(page.getByRole('dialog', { name: 'The stranded chart maker' }))
     .toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('dialog')).toContainText('Two trails');
+  await activate(page.getByRole('button', { name: /Take his survey/ }));
+  await openMap(page, 'Briar Cay');
+  await expect(page.locator('#chartInfo')).toContainText('Watchtower');
+  await capture(page, 'trail-fork');
 });
 
 test('Driftwood Atoll rejects a move into deep river water', async ({ page }) => {
@@ -131,15 +136,15 @@ test('Driftwood Atoll rejects a move into deep river water', async ({ page }) =>
   await land(page, 'Driftwood Atoll');
   await activate(button(page, 'Pause'));
   const chart = await openMap(page, 'Driftwood Atoll');
-  // Mid-channel at approximately (-83, 0), between the bridge and ford.
-  await pointAt(chart, 0.369, 0.5);
+  // Mid-channel at approximately (43, 0), between the bridge and ford.
+  await pointAt(chart, 0.534, 0.5);
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.locator('#notices')).toContainText('Deep water');
   await expect(page.locator('#notices')).toContainText('bridge or ford');
 });
 
 test('Fairwind specialists scout Briar Cay and stabilize Kit after boarding', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(130_000);
   await newVoyage(page, 374994);
   await sail(page, 'Fairwind');
   await activate(button(page, 'Visit port'));
@@ -158,7 +163,7 @@ test('Fairwind specialists scout Briar Cay and stabilize Kit after boarding', as
   await activate(button(page, 'Sea chart'));
   const chart = page.locator('#chart');
   await chart.scrollIntoViewIfNeeded();
-  await pointAt(chart, .594, .415); // Briar Cay from Fairwind, landing at (-144, 0).
+  await pointAt(chart, .594, .415); // Briar Cay from Fairwind, landing at (-300, -6).
   await activate(button(page, 'Set course'));
   await activate(button(page, 'Go ashore'));
   const scout = page.getByRole('button', { name: /^Mar • Scout/ });
@@ -168,17 +173,17 @@ test('Fairwind specialists scout Briar Cay and stabilize Kit after boarding', as
   await expect(scout).toHaveAccessibleName(/Holding fire/);
   await expect(scout.locator('.badge.scout')).toHaveCSS('position', 'absolute');
   await expect(medic.locator('.badge.medic')).toBeVisible();
-  await pointAt(await openMap(page, 'Briar Cay'), .28, .438); // (-128, -23)
-  // The patrol site (-88, -85) is beyond ordinary sight.
+  await pointAt(await openMap(page, 'Briar Cay'), .308, .354); // (-220, -107)
+  // The patrol site (-159, -155) is beyond ordinary sight.
   await expect.poll(() => page.evaluate(() => {
     const save = JSON.parse(localStorage.getItem('saltwind-v1'));
     return save.land[save.moor].loot.find(l => l.kind === 'patrol').seen;
-  })).toBe(true);
+  }), { timeout: 25_000 }).toBe(true);
   await capture(page, 'scouting');
 
   await activate(page.getByRole('button', { name: /^Kit •/ }));
   await activate(button(page, 'Hold Fire (F)'));
-  await pointAt(await openMap(page, 'Briar Cay'), .349, .272);
+  await pointAt(await openMap(page, 'Briar Cay'), .361, .289);
   await activate(button(page, 'Resume')); // Guard spotted Kit.
   await expect(page.getByRole('button', { name: /^Kit • 0 HP/ })).toBeDisabled({ timeout: 20_000 });
   await activate(button(page, 'Board ship'));

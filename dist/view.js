@@ -206,7 +206,7 @@ function shoreView(){
     let x=sx(l),y=sy(l);
     const pick=scenes[l.kind],size=Math.max(14,r*1.42);
     circle(x,y,size,pick?'#123444':'#332823',l.marked?'#fffbd9':'#ffdd75',l.marked?3:2);
-    textStyle(Math.round(size*1.34));ctx.fillStyle='#ffda65';ctx.fillText(pick?'?':'X',x+1,y+1);
+    textStyle(Math.round(size*1.34));ctx.fillStyle='#ffda65';ctx.fillText(trailSymbol(e,l)||(pick?'?':'X'),x+1,y+1);
   }
   for(let j of selected){
     const m=S.party[j],target=e.foes[m.target];

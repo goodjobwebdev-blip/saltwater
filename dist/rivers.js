@@ -1,11 +1,13 @@
 "use strict";
 // Only the successful attempt number is saved. The seed, beach and original
 // site positions are immutable, unlike patrol positions or discovered cover.
-const RIVER={chance:.46,minX:165,minY:90,attempts:96,guardChance:.65,
+const RIVER={chance:.46,minX:55,minY:30,attempts:96,guardChance:.65,
   halfBridge:6,halfFord:10,spacing:98,bank:8,watch:26,
   minBeach:85,detour:24,siteBuffer:16,beachBuffer:28,patrolBuffer:32};
-function riverEligible(i,scale=1){
-  return !i.town&&i.rx*scale>=RIVER.minX&&i.ry*scale>=RIVER.minY;
+// Compare chart radii on both maps. Tactical buffers stay in walking units.
+function riverEligible(i){
+  const scale=i.shoreScale??1;
+  return !i.town&&i.rx/scale>=RIVER.minX&&i.ry/scale>=RIVER.minY;
 }
 function riverRoll(i){
   return random(i.seed+1002)()<RIVER.chance;
@@ -13,7 +15,7 @@ function riverRoll(i){
 // The chart uses sea radii. A modern anchorage alone leaves the first
 // landing undecided, but a saved shore (even an old one) is definitive.
 function riverDiscovery(i){
-  if(!S.seen.includes(i.id)||S.legacyCoasts.includes(i.id)||!riverEligible(i,SHORE))return null;
+  if(!S.seen.includes(i.id)||S.legacyCoasts.includes(i.id)||!riverEligible(i))return null;
   const e=S.land[i.id];
   if(e)return Number.isInteger(e.river)&&e.river>0&&e.river<=RIVER.attempts?'confirmed':null;
   return riverRoll(i)?'possible':null;
@@ -103,7 +105,7 @@ function riverCourse(i,e,attempt){
     }
     return true;
   }
-  return {vertical,point,row,limit,bridge,ford,watch,goal,tile,clear,dry};
+  return {vertical,point,row,limit,bridge,ford,watch,goal,tile,clear,dry,side};
 }
 function validRiver(i,e){
   const river=i.river;
@@ -137,7 +139,10 @@ function bridgeWatch(i,e){
 function prepareRiver(i,e,fresh){
   if(e.river){i.river=riverCourse(i,e,e.river);return}
   if(!fresh||S.legacyCoasts.includes(i.id)||!riverEligible(i)||!riverRoll(i))return;
-  for(let attempt=1;attempt<=RIVER.attempts;attempt++){
+  // A larger interior fits many more candidate channels. Give a new coast
+  // six chances, keeping a failed survey dry and the full legacy replay range.
+  const attempts=i.generation===2?6:RIVER.attempts;
+  for(let attempt=1;attempt<=attempts;attempt++){
     i.river=riverCourse(i,e,attempt);
     if(i.river&&validRiver(i,e)){
       e.river=attempt;bridgeWatch(i,e);return;

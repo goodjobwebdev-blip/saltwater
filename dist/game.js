@@ -272,11 +272,27 @@ function selectUnit(j,multi=false){
 function landRoute(unit,p,closed,level=.4){
   const i=active,ok=(x,y)=>shoreWalkable(i,x,y,level);
   if(!shoreWalkable(i,unit.x,unit.y)||!ok(p.x,p.y))return [];
-  const clear=i.river||level>.4?(a,b)=>shoreClear(i,a,b,closed,level):null;
+  const clear=i.generation===2||i.river||level>.4?(a,b)=>shoreClear(i,a,b,closed,level):null;
   if(i.river&&(!shoreClear(i,unit,unit,closed)||!clear(p,p)))return [];
+  if(i.generation===2&&i.river){
+    if(clear(unit,p))return [copyPos(p)];
+    // Try the nearer crossing's bank approaches before expanding the grid
+    // along the entire channel. Fall through for coves and winding banks.
+    const {bridge,ford,side}=i.river;
+    if(side(unit)!==side(p)){
+      const cost=c=>dist(unit,c)+dist(c,p);
+      const c=closed===BRIDGE?ford:closed===FORD||cost(bridge)<=cost(ford)?bridge:ford;
+      const [a,b]=side(unit)===side(c.near)?[c.near,c.far]:[c.far,c.near];
+      if(clear(unit,a)&&clear(a,b)&&clear(b,p))return [copyPos(a),copyPos(b),copyPos(p)];
+    }
+  }
   // route() can stop at its closest cell. Never issue that partial order.
-  for(const step of i.river?[4,2,1]:[2,1]){
-    const path=route(unit,p,ok,{x:i.w,y:i.h},step,clear);
+  // Use broad cells in the interior, refining only for narrow approaches.
+  // Limit work on disconnected bits of coast. Keep the old grid and tie
+  // breaks for trails reconstructed from pre-expansion saves.
+  const modern=i.generation===2;
+  for(const step of modern?[12,6,3,1]:i.river?[4,2,1]:[2,1]){
+    const path=route(unit,p,ok,{x:i.w,y:i.h},step,clear,modern?4000:Infinity);
     if(path.length&&dist(path.at(-1),p)===0)return path;
   }
   return [];
@@ -357,7 +373,9 @@ function findLoot(l){
   if(l.done)return;
   l.done=true;S.treasure++;exploreSite(l);
   let msg;
-  if(l.kind==='spring'){
+  if(trailNames[l.kind]&&l.kind!=='chest'){
+    msg=trailFind(currentLand(),l);
+  }else if(l.kind==='spring'){
     healCrew();msg='Fresh spring! All crew healed.';
   }else if(l.kind==='castaway'&&S.party.length<BERTHS){
     let m=hired(S.party.length);S.party.push({...m,x:l.x,y:l.y,cool:0,route:[],target:null,holdFire:false});msg=m.name+' joined your crew!';
@@ -695,6 +713,13 @@ function action(cmd,shift){
     case 'abandon':if(modal==='abandon'){closeModal();embark()}break;
     case 'ransom':payRansom();break;
     case 'beach':moveSelection(S.start);break;
+    case 'camp':{
+      const e=currentLand();
+      if(modal==='chart'&&e.trails&&e.loot[e.trails.tower].done){
+        closeModal();moveSelection(e.loot[e.trails.ridge[0]]);
+      }
+      break;
+    }
     case 'all':selectAll();resetCamera(false);updateHUD();break;
     case 'group':grouping=!grouping;notify(grouping?'Tap sailors to add or remove • + to finish':'Group selected',2);break;
     case 'select':selectUnit(j,shift||grouping);resetCamera(false);break;
