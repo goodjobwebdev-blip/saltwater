@@ -9,7 +9,9 @@ async function chartOrder(page, x, y) {
 }
 
 test('Bo ransoms and escorts the Turtle Atoll prisoner across the ford', async ({ page }) => {
-  test.setTimeout(320_000);
+  // Two real-time crossings plus the promotion and reboarding checks can
+  // exceed five minutes on desktop WebKit. Each walk has its own deadline.
+  test.setTimeout(420_000);
   await newVoyage(page, 941768);
   // Sail directly to Emerald Bay and then the uncharted coast south of Brinebay.
   for (const [x, y, name] of [[.587, .418, 'Emerald Bay'], [.666, .755, 'Turtle Atoll']]) {
