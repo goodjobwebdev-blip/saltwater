@@ -1,7 +1,7 @@
 "use strict";
 
-// Only position belongs to the voyage. The street graph, current order and
-// open door are transient, so a reload can never trigger a service or exit.
+// Save the position and whether a shore day is pending. The street graph,
+// current order and open door are transient and cannot replay on reload.
 const townServices = {
   Tavern: {tabs:['Crew']},
   Shop: {tabs:['Market', 'Equipment']},
@@ -14,8 +14,14 @@ function prepareTown(position) {
   const plan = makeTown(here());
   const valid = position && Number.isFinite(position.x) && Number.isFinite(position.y) &&
     nearestStreet(plan, position).distance < .001;
-  const captain = {...copyPos(valid ? position : plan.quay), route:[]};
-  town = {plan, captain, destination:null, door:null, map:null};
+  const entrance = active ? plan.gate : plan.quay;
+  const captain = {...copyPos(valid ? position : entrance), route:[]};
+  // Park the actual island, including its terrain and fog, while in town.
+  town = {plan, captain, shore:active, destination:null, door:null, map:null};
+  active = null;
+  S.ashore = false;
+  selected = [];
+  fx = [];
   paused = false;
   notice = '';
 }
@@ -25,6 +31,49 @@ function enterTown() {
   prepareTown();
   save();
   updateHUD();
+}
+
+// Use the captain regardless of selection. An alerted band can still be
+// pursuing the party outside its current field of view.
+function gateStatus() {
+  const captain = S.party[0], gate = active?.gate;
+  if (!gate || !captain.hp || dist(captain,gate) > 14) return null;
+  if (currentLand().bands.some(b => b.alert && !b.won)) return {combat:true};
+  const missing = alive().filter(m => dist(m,gate) > 20);
+  return {missing, ready:!missing.length};
+}
+
+function gateHUD() {
+  const status = gateStatus();
+  if (!status) return '';
+  const message = status.combat ? 'Finish combat to enter town' :
+    status.ready ? active.name + ' gate' + button('gate','Enter town') :
+    'Waiting for ' + status.missing.map(m => m.name).join(', ') + button('regroup','Regroup');
+  return '<div class="objective">' + message + '</div>';
+}
+
+function regroupAtGate() {
+  if (modal || !gateStatus()?.missing?.length) return;
+  selectAll();
+  moveSelection(active.gate);
+}
+
+function enterFromJungle() {
+  if (modal || !gateStatus()?.ready) return;
+  S.party.forEach(clearOrders);
+  prepareTown();
+  save();
+  updateHUD();
+}
+
+function leaveTown() {
+  if (modal !== 'gate' || !town || dist(town.captain,town.plan.gate) > .001) return;
+  closeModal();
+  active = town.shore;
+  town = null;
+  delete S.town;
+  if (!active) startExpedition();
+  deployParty(active.gate);
 }
 
 function townBar() {
@@ -55,13 +104,17 @@ function townTick(dt) {
   if (captain.route.length) return map.drawCourse(captain, destination);
 
   if (destination.exit === 'quay') {
+    active = town.shore;
     town = null;
     delete S.town;
+    if (active) return embark();
     resetCamera();
   } else {
     town.destination = null;
     map.drawCourse(captain, null);
-    if (destination.label) {
+    if (destination.exit === 'gate') {
+      show('gate');
+    } else if (destination.label) {
       town.door = destination.label;
       tab = townServices[town.door].tabs?.[0];
       portMsg = '';

@@ -150,6 +150,7 @@ function rainforest(i,e){
 
   objects.sort((a,b)=>a.y-b.y).forEach(o=>o.draw());
   if(i.river)drawRiver(c,i);
+  if(i.gate)drawTownGate(c,i.gate.x,i.gate.y);
   i.shade=paper(cvs.width,cvs.height);
   const a=i.shade.getContext('2d');
   a.drawImage(cvs,0,0);a.globalCompositeOperation='source-in';
@@ -323,6 +324,12 @@ function islandMap(canvas,large=false){
   }
   const rescue=e.rescue;
   dot(S.start,'white',rescue?.prisoner?9:5);
+  if(i.gate){
+    const u=x(i.gate),v=y(i.gate),r=large?17:10;
+    dot(i.gate,'#86f4ce',12);
+    dot(i.gate,'#112834',10);
+    c.drawImage(artIcons.anchor,u-r,v-r,r*2,r*2);
+  }
   for(const p of e.loot)if(openSite(e,p)){
     if(rescue?.known&&p===e.loot[rescue.site])continue;
     dot(p,'#ffda56',large?10:6);
@@ -344,10 +351,12 @@ function mapLabel(){
 }
 function drawLocalChart(){
   const chart=$('#chart'),project=islandMap(chart,true);
-  $('#chartInfo').innerHTML='<p class="em">'+mapLabel()+'</p><p class="small">? marks a choice. X marks a find. Walk into the shaded jungle to uncover more.</p>';
+  const gate=active.gate?row(active.name+' gate','Send selected sailors to the anchor.',button('road','To gate','gold')):'';
+  $('#chartInfo').innerHTML=gate+'<p class="em">'+mapLabel()+'</p><p class="small">? marks a choice. X marks a find. Walk into the shaded jungle to uncover more.</p>';
   chart.onclick=ev=>{
     const rect=chart.getBoundingClientRect();
     const p=project((ev.clientX-rect.x)*chart.width/rect.width,(ev.clientY-rect.y)*chart.height/rect.height);
+    if(active.gate&&dist(p,active.gate)<=dist(project(0,0),project(20,0)))return action('road');
     if(active.z(p.x,p.y)<-3)return;
     const e=currentLand(),target=near(p,e.loot.filter(l=>openSite(e,l)));
     if(e.rescue?.prisoner&&dist(p,S.start)<14){closeModal();moveSelection(S.start);return}

@@ -28,7 +28,7 @@ function resetWorld(){
   }
 }
 function layoutTown() {
-  town.map ??= townMap(town.plan, townOrder, {quay:'Board ship'});
+  town.map ??= townMap(town.plan, townOrder, {gate:'Jungle gate', quay:'Board ship'});
   const top = Math.max($('#hud').getBoundingClientRect().bottom, $('#resources').getBoundingClientRect().bottom);
   const bottom = innerHeight - $('#action').getBoundingClientRect().top;
   town.map.layout(top + 6, bottom + 6);
@@ -193,6 +193,12 @@ function circle(x,y,r,fill,stroke,w=2){
 function shoreView(){
   const i=active,e=S.land[i.id],sx=p=>X(i.x+p.x),sy=p=>Y(i.y+p.y),r=clamp(scale*2.1,7,13);
   zones(i,e,sx,sy);
+  if(i.gate){
+    const x=sx(i.gate),y=sy(i.gate)-12*scale;
+    textStyle(clamp(Math.floor(scale*4),12,20));
+    ctx.strokeStyle='#492e29';ctx.lineWidth=4;ctx.strokeText(i.name,x,y,29*scale);
+    ctx.fillStyle='#fff4bf';ctx.fillText(i.name,x,y,29*scale);
+  }
   const rescue=e.rescue;
   if(rescue?.prisoner)circle(sx(S.start),sy(S.start),BEACH_RADIUS*scale,'#ffffff22','#fff',2);
   for(let l of e.loot)if(openSite(e,l)){

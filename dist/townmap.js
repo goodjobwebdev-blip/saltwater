@@ -49,7 +49,11 @@ function townMap(town, order, exits) {
         const half = button.offsetWidth / 2;
         button.style.left = Math.max(half + 4, view.x(point.x) - view.unit*13 - half) + 'px';
       } else if (point === town.gate) {
-        button.style.top = view.y(point.y) - view.unit*15 + 'px';
+        // Keep the flagpoles and the returning captain visible on short screens.
+        const x = view.x(point.x), half = button.offsetWidth/2;
+        const offset = (point.x < 0 ? 1 : -1)*(view.unit*23 + half);
+        button.style.left = clamp(x+offset, half+4, innerWidth-half-4) + 'px';
+        button.style.top = Math.max(top+button.offsetHeight/2, view.y(point.y)-view.unit*15) + 'px';
       } else {
         button.style.width = 43*view.unit + 'px';
         const sign = button.firstChild;
