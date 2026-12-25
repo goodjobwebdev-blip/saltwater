@@ -29,6 +29,8 @@ World **941768** also tests the [Turtle Atoll rescue](../README.md#try-the-turtl
 
 World **941768** includes a [town delivery playtest](../README.md#try-a-delivery-in-world-941768). Run `npm run test:browser -- town.spec.mjs` to check the walk from the quay, changing or cancelling orders, trading, equipment, hiring, dock work, delivery and reloads in Roseport and Brinebay. The tests capture both street plans, a paused route, a purchase and the delivery receipt.
 
+Run `npm run test:browser -- town.spec.mjs -g gate` for the [inland gate](../README.md#walk-between-town-and-jungle) trips. Roseport starts on the quay, visits the jungle and returns through town with a delivery job and a purchase. Brinebay starts on the beach and boards either at the quay or back in the jungle. The second trip sends the captain ahead and calls the others with **Regroup**. The tests check the original beach, saved progress, one expedition day and touch controls. The screenshots include the gate, road, island map and missing sailors.
+
 ## Inspect GitHub Actions
 
 Open **Actions → Browser tests** or select **Playwright smoke tests** in a pull request's checks. The workflow runs for pull requests into `main`, pushes to `main` and manual runs. Use **Run workflow** on the Actions page for a manual run once the workflow is on the default branch. The separate Saltwind workflow owns deployment.

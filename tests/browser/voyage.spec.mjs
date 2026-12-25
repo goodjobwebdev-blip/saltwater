@@ -44,7 +44,7 @@ test('loads the sea and HUD, pauses, resumes and records the world', async ({ pa
   expect(fonts).toBeGreaterThan(0);
   for (const file of [
     'style.css', 'saltwind.woff', 'world.js', 'art.js', 'game.js', 'jungle.js', 'trails.js',
-    'rivers.js', 'combat.js', 'specialists.js', 'rescue.js', 'jungledraw.js', 'view.js',
+    'rivers.js', 'combat.js', 'specialists.js', 'veterans.js', 'rescue.js', 'jungledraw.js', 'view.js',
     'town.css', 'town.js', 'towndraw.js', 'townmap.js', 'townvisit.js',
   ]) {
     expect(assets).toContain('/saltwater/' + file);

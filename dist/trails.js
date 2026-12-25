@@ -22,6 +22,7 @@ function planTrails(i,e){
       const x=Math.round(a.x+(d+shift)*dx-across*dy),y=Math.round(a.y+(d+shift)*dy+across*dx);
       const p={x,y,kind,done:false};
       if(i.z(x,y)<15||dist(e.beach,p)<60||sites.some(l=>dist(p,l)<42)
+        ||i.gate&&dist(p,i.gate)<GATE_CLEARANCE
         ||e.cover.some(c=>dist(p,c)<22)||e.bands.some(b=>dist(p,b.home)<58)
         ||i.river&&!i.river.dry(p,16))continue;
       if(!landRoute(start,p).length||!landRoute(p,start).length)continue;

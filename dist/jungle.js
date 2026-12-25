@@ -31,11 +31,24 @@ function bestBeach(i){
   const a=Math.atan2((S.ship.y-i.y)/i.ry,(S.ship.x-i.x)/i.rx);
   return landPoint(i,i.edge(a,12),13);
 }
+const GATE_CLEARANCE=36;
+// The charted houses straddle the center, with the quay to the south.
+// Measure inland along the opposite radius of this particular shore.
+function inlandGate(i,sites){
+  const north=i.edge(Math.atan2(-i.dock.y,-i.dock.x));
+  const anchor=landPoint(i,{x:Math.round(north.x/4),y:Math.round(north.y/4)},24);
+  // Older voyages may already have a site here. Leave it where it was.
+  for(let r=0;r<i.rx;r+=8)for(let k=0;k<16;k++){
+    const p={x:Math.round(anchor.x+r*Math.sin(k*TAU/16)),y:Math.round(anchor.y+r*Math.cos(k*TAU/16))};
+    if(i.z(p.x,p.y)>=22&&sites.every(l=>dist(p,l)>=GATE_CLEARANCE)&&shoreClear(i,anchor,p))return p;
+  }
+  return anchor;
+}
 function pickClearing(i,r,taken,beach,minBeach=0){
   let best={x:0,y:0},score=-1;
   for(let k=0;k<110;k++){
     const p={x:int(r,-i.rx,i.rx),y:int(r,-i.ry,i.ry)};
-    if(i.z(p.x,p.y)<15||dist(beach,p)<minBeach)continue;
+    if(i.z(p.x,p.y)<15||dist(beach,p)<minBeach||i.gate&&dist(p,i.gate)<GATE_CLEARANCE)continue;
     const d=Math.min(dist(beach,p),...taken.map(l=>dist(p,l)));
     if(d>score){best=p;score=d}
     if(d>88&&k>14)break;
@@ -75,13 +88,16 @@ function setupJungle(i,e,beach){
   }
   const a=Math.atan2(-beach.y,-beach.x);
   let camp,best=-1;
-  for(let k=0;k<32;k++){
-    const b=a+(r()-.5)*1.75,d=int(r,35,48);
+  // On a small north beach the gate can fill the usual inland arc.
+  // Try the rest of the beach before falling back to the best open spot.
+  for(let k=0;k<32||!camp&&k<64;k++){
+    const b=k<32?a+(r()-.5)*1.75:k*TAU/32,d=k<32?int(r,35,48):40;
     const p={x:Math.round(beach.x+Math.cos(b)*d),y:Math.round(beach.y+Math.sin(b)*d)};
     let score=Math.min(i.z(p.x,p.y)*2,...e.loot.map(l=>dist(p,l)));
+    if(i.gate&&(dist(p,i.gate)<GATE_CLEARANCE||i.z(p.x,p.y)<6))continue;
     if(score>best){camp=p;best=score}
   }
-  add(landPoint(i,camp,6),'camp');
+  add(landPoint(i,camp||pickClearing(i,r,e.loot,beach),6),'camp');
   const first=e.loot.at(-1);
   first.story=pick(random(i.seed+987),['camp','guide','cartographer']);
   const choices=['shrine','wreck','healer','merchant','trap'];
@@ -104,7 +120,10 @@ function setupJungle(i,e,beach){
 // This one-byte-per-pixel map belongs only to the active shore, never the save.
 const GROUND=0,JUNGLE=1,TRAIL=2,DEEP=3,BRIDGE=4,FORD=5;
 const terrainPace={[GROUND]:1,[JUNGLE]:.7,[TRAIL]:1.25,[DEEP]:0,[BRIDGE]:1,[FORD]:.5};
-function shorePace(unit){return terrainPace[active.terrain(unit.x,unit.y)]}
+function shorePace(unit){
+  const kind=active.terrain(unit.x,unit.y);
+  return kind===JUNGLE&&unit.skill==='pathfinder' ? .9 : terrainPace[kind];
+}
 function footpaths(i,e){
   const {w,h,seed}=i,stride=2*w+1,cells=new Uint8Array(stride*(2*h+1));
   const index=(x,y)=>(Math.round(y)+h)*stride+Math.round(x)+w;
@@ -132,7 +151,7 @@ function footpaths(i,e){
   }
   const sources=[e.beach],remaining=e.loot.slice();
   if(i.river)remaining.push(i.river.bridge);
-  function paint(origin,target,straight=false){
+  function paint(origin,target,{width=3,straight=false}={}){
     const routeTo=landRoute(origin,target);
     let p=origin;
     for(const q of routeTo){
@@ -141,7 +160,7 @@ function footpaths(i,e){
         const f=j/len,bend=straight?0:Math.sin(f*Math.PI)*Math.sin(f*7+i.seed)*Math.min(7,len*.14);
         let x=p.x+(q.x-p.x)*f+(p.y-q.y)*bend/len,y=p.y+(q.y-p.y)*f+(q.x-p.x)*bend/len;
         if(!shoreWalkable(i,x,y,5)||i.river&&!i.river.dry({x,y},4)){x=p.x+(q.x-p.x)*f;y=p.y+(q.y-p.y)*f}
-        mark(x,y,6,GROUND);mark(x,y,3,TRAIL);
+        mark(x,y,width+3,GROUND);mark(x,y,width,TRAIL);
       }
       p=q;
     }
@@ -156,7 +175,7 @@ function footpaths(i,e){
       if(j)paint(e.loot[trail[j-1]],e.loot[k]);
       if(!sources.includes(e.loot[k]))connect(e.loot[k]);
     }
-    if(e.loot[tower].done)paint(e.loot[tower],e.loot[ridge[0]],true);
+    if(e.loot[tower].done)paint(e.loot[tower],e.loot[ridge[0]],{straight:true});
   }
   while(remaining.length){
     let target,origin,best=Infinity;
@@ -166,6 +185,12 @@ function footpaths(i,e){
     paint(origin,target);connect(target);
   }
   for(const p of sources)mark(p.x,p.y,12,GROUND);
+  // Join the existing trail network without rerouting it through town.
+  if(i.gate){
+    const inland=sources.filter(p=>p.y<i.gate.y-24);
+    paint(i.gate,near(i.gate,inland.length?inland:sources),{width:6});
+    mark(i.gate.x,i.gate.y,19,GROUND);
+  }
   // Crossings take priority over trail paint. Keep the two banks legible.
   if(i.river){
     const {point,row,limit,tile,bridge}=i.river;
@@ -193,13 +218,13 @@ function prepareShore(resume=false){
     p.x*=LEGACY_SCALE;p.y*=LEGACY_SCALE;
     for(const waypoint of p.route||[])expand(waypoint);
   }
-  if(e?.version!==2){
-    if(e){
-      e.loot.forEach(expand);e.foes.forEach(expand);
-      if(resume){S.party.forEach(expand);expand(S.start)}
-    }
-    S.land[i.id]=setupJungle(i,e,resume?S.start:bestBeach(i));
+  const generate=e?.version!==2;
+  if(generate&&e){
+    e.loot.forEach(expand);e.foes.forEach(expand);
+    if(resume){S.party.forEach(expand);expand(S.start)}
   }
+  if(i.town)i.gate=inlandGate(i,e?.loot||[]);
+  if(generate)S.land[i.id]=setupJungle(i,e,resume?S.start:bestBeach(i));
   const shore=currentLand();
   shore.generation=i.generation;shore.shoreScale=i.shoreScale;
   prepareRiver(i,shore,!e);
@@ -218,7 +243,7 @@ function prepareShore(resume=false){
     }
   }
 }
-function discoverShore(){
+function discoverShore(scouting=true){
   const e=currentLand(),pals=alive();
   // Exploration is stored as a sparse set of brush centers, not pixel data.
   for(const p of pals){
@@ -228,7 +253,10 @@ function discoverShore(){
     if(!active.brushes.has(key)){
       active.brushes.add(key);e.explored.push(key);
     }
-    for(const l of [...e.loot,...e.cover])if(!l.seen&&spotsSite(p,l))l.seen=true;
+    for(const l of [...e.loot,...e.cover])if(!l.seen&&spotsSite(p,l)){
+      l.seen=true;
+      if(scouting)scoutDiscovery(p,l);
+    }
   }
   discoverRescue(e,pals);
 }
@@ -396,7 +424,7 @@ function chooseEvent(cmd){
   const e=currentLand(),l=e.loot[S.event],scene=scenes[l?.story||l?.kind];
   if(modal!=='encounter'||l?.done||!scene?.slice(2).some(a=>a[2]===cmd))return;
   if(cmd==='peace'&&S.gold<15||cmd==='spice'&&(S.gold<12||cargo()>capacity-2))return;
-  l.done=true;S.treasure++;let msg='',band;
+  l.done=true;S.treasure++;exploreSite(l);let msg='',band;
   if(cmd==='arm'){
     const mate=S.party.find(m=>!m.gun);
     if(mate){mate.gun=true;msg=mate.name+' now carries a pistol.'}

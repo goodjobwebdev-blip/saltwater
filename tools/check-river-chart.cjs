@@ -17,7 +17,7 @@ function querySelector(key){
   return controls.get(key);
 }
 const documentStub={body:element(),querySelector,createElement:element,addEventListener:noop};
-const game=['world','art','game','jungle','trails','rivers','combat','specialists','rescue','jungledraw','view']
+const game=['world','art','game','jungle','trails','rivers','combat','specialists','veterans','rescue','jungledraw','view']
   .map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 new Function('document','window','localStorage','assert','devicePixelRatio','setInterval','requestAnimationFrame',
   game+'\n'+tests.toString()+'\ntests();')(

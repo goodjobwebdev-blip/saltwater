@@ -20,7 +20,7 @@ The quick check verifies script loading, replays a generation 1 Roseport landing
 
 ## Walking and discovery
 
-The original timing proxy sends one sailor from the actual spawn to camp, then directly to the main chest. The other routes issue an order at each generated stop on the named branch, including camp, tower and chest. They follow `landRoute` between stops. They do not steer along every curve of the painted trail.
+The measurements below include the town gate roads from T02. The original timing proxy sends one sailor from the actual spawn to camp, then directly to the main chest. The other routes issue an order at each generated stop on the named branch, including camp, tower and chest. They follow `landRoute` between stops. They do not steer along every curve of the painted trail.
 
 The simulation uses 30 Hz movement, 19 units per second and the live terrain modifiers. Events are first sight of a site or cover within 63 units, first approach within six units of a site and first steps on a bridge or ford. The start and end count as boundaries. Initial discoveries are inherited from the landing party. This measures physical discoveries with no extra events for clues, scenery or enemies. It excludes fights, choice dialogs, time spent reading, formation separation and optional scouting.
 
@@ -28,7 +28,7 @@ The simulation uses 30 Hz movement, 19 units per second and the live terrain mod
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Pearl Cay | 47.13 s | 11.17 s | 5.40 s | 7.00 s | 1.77 s | 62.60 s | 895 × 648 |
 | Roseport | 43.33 s | 10.53 s | 4.30 s | 4.87 s | 1.77 s | 47.40 s | 830 × 514 |
-| Brinebay | 32.70 s | 11.13 s | 4.63 s | 6.17 s | 1.53 s | 37.00 s | 748 × 464 |
+| Brinebay | 32.70 s | 10.30 s | 4.63 s | 6.17 s | 1.53 s | 36.17 s | 748 × 464 |
 | Palm Bay | 24.23 s | 8.73 s | 4.73 s | 4.30 s | 1.90 s | 43.37 s | 837 × 707 |
 
 Spans use the outermost nonnegative integer height samples on each axis through the origin. Roseport's original span was 414 × 256. The full comparison includes timings to each camp and chest, sites, crossings and both directions of travel. These results describe the sampled routes in one world.
@@ -40,25 +40,25 @@ Spans use the outermost nonnegative integer height samples on each axis through 
 | --- | ---: | ---: | ---: | ---: |
 | Pearl Cay | 47.13 s | 11.17 s | 5.40 s | 7.00 s |
 | Roseport | 43.33 s | 10.53 s | 4.30 s | 4.87 s |
-| Brinebay | 32.70 s | 11.13 s | 4.63 s | 6.17 s |
+| Brinebay | 32.70 s | 10.30 s | 4.63 s | 6.17 s |
 | Moon Key | 27.63 s | 9.30 s | 3.90 s | 6.37 s |
 | Cutlass Key | 25.93 s | 7.20 s | 3.13 s | 6.43 s |
 | Palm Bay | 24.23 s | 8.73 s | 4.73 s | 4.30 s |
 | Hook Key | 21.87 s | 8.97 s | 3.73 s | 6.43 s |
-| Port Azure | 20.73 s | 8.07 s | 3.37 s | 4.87 s |
+| Port Azure | 20.73 s | 8.03 s | 3.80 s | 4.10 s |
 | Heron Atoll | 19.90 s | 9.47 s | 5.10 s | 7.30 s |
 | Tidehaven | 16.47 s | 6.10 s | 3.23 s | 2.93 s |
-| Caldera | 16.03 s | 5.70 s | 4.50 s | 4.47 s |
+| Caldera | 16.03 s | 5.40 s | 4.43 s | 4.47 s |
 | Marble Cay | 15.43 s | 9.73 s | 4.07 s | 3.60 s |
 | Starfish Atoll | 14.53 s | 7.73 s | 5.53 s | 5.03 s |
 | Emerald Bay | 14.37 s | 7.50 s | 3.97 s | 5.13 s |
 | Orchid Cay | 14.30 s | 8.17 s | 4.27 s | 3.77 s |
-| Westmere | 14.27 s | 8.80 s | 3.90 s | 5.77 s |
+| Westmere | 14.27 s | 8.90 s | 3.90 s | 3.73 s |
 | Cinder Cay | 13.87 s | 7.53 s | 3.83 s | 2.77 s |
 | Amber Isle | 13.03 s | 6.67 s | 3.73 s | 4.80 s |
 | Turtle Atoll | 13.03 s | 7.07 s | 4.30 s | 5.27 s |
 | Saltmarsh | 12.43 s | 8.17 s | 4.03 s | 4.43 s |
-| Fairwind | 11.60 s | 6.00 s | 3.77 s | 4.33 s |
+| Fairwind | 11.60 s | 5.30 s | 3.77 s | 4.33 s |
 | Dagger Atoll | 5.90 s | 5.50 s | 3.97 s | 3.53 s |
 
 </details>
@@ -76,7 +76,7 @@ The 12-world gameplay survey visits 299 islands. It found 113 eligible wildernes
 
 ## Generation, routing and rendering
 
-The comparison reports wall-clock medians of three independent trials per matched arrival. Landing covers `land()` through the in-memory save. Batch routing sums all site round trips, excluding forced crossing checks, validation and walking. The slowest column is the median of each trial's slowest single site search. Timings depend on the host.
+The timing tables in this section record the initial I01 build before the town gate integration. The comparison reports wall-clock medians of three independent trials per matched arrival. Landing covers `land()` through the in-memory save. Batch routing sums all site round trips, excluding forced crossing checks, validation and walking. The slowest column is the median of each trial's slowest single site search. Timings depend on the host.
 
 Node v24.24.0 on Linux x64, with Turtle Atoll and Orchid Cay approached from Emerald Bay.
 

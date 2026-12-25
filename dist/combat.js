@@ -1,7 +1,7 @@
 "use strict";
 const GUN_RANGE=34,CREW_RELOAD=1.55,ENEMY_RELOAD=2.45,REPATH_DELAY=.48;
-const reloadTime=bad=>bad?ENEMY_RELOAD:CREW_RELOAD;
-const gunProgress=(m,bad)=>clamp(1-m.cool/reloadTime(bad),0,1);
+const reloadTime=(m,bad)=>bad?ENEMY_RELOAD:m.skill==='marksman'?1.25:CREW_RELOAD;
+const gunProgress=(m,bad)=>clamp(1-m.cool/reloadTime(m,bad),0,1);
 
 function onStone(p,o,pad=0){
   return p.x>=o.x-pad&&p.x<=o.x+o.w+pad&&p.y>=o.y-pad&&p.y<=o.y+o.h+pad;

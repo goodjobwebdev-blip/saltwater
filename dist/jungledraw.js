@@ -189,6 +189,7 @@ function forestPatch(i,c,bounds){
 
   objects.sort((a,b)=>a.y-b.y).forEach(o=>o.draw());
   if(i.river)drawRiver(c,i,bounds);
+  if(i.gate)drawTownGate(c,i.gate.x,i.gate.y);
   c.restore();
 }
 const FOREST_TILE=80,FOG_SCALE=4;
@@ -429,6 +430,12 @@ function islandMap(canvas,large=false){
   if(!large)c.drawImage(i.inset,0,0);
   const rescue=e.rescue;
   dot(S.start,'white',rescue?.prisoner?9:5);
+  if(i.gate){
+    const u=x(i.gate),v=y(i.gate),r=large?17:10;
+    dot(i.gate,'#86f4ce',12);
+    dot(i.gate,'#112834',10);
+    c.drawImage(artIcons.anchor,u-r,v-r,r*2,r*2);
+  }
   for(const p of e.loot)if(mappedSite(e,p)){
     if(rescue?.known&&p===e.loot[rescue.site])continue;
     const symbol=trailSymbol(e,p);
@@ -451,10 +458,11 @@ function mapLabel(){
 }
 function drawLocalChart(){
   const chart=$('#chart'),project=islandMap(chart,true);
+  const gate=active.gate?row(active.name+' gate','Send selected sailors to the anchor.',button('road','To gate','gold')):'';
   const e=currentLand(),trails=e.trails;
   const key=trails?'<p class="small good">R · Ridge &nbsp; H · Hollow &nbsp; T · Watchtower &nbsp; +&nbsp;·&nbsp;Supplies</p>':'';
   const shortcut=trails&&e.loot[trails.tower].done?button('camp','Back to camp','gold'):'';
-  $('#chartInfo').innerHTML='<p class="em">'+mapLabel()+'</p>'+shortcut+key+
+  $('#chartInfo').innerHTML=gate+'<p class="em">'+mapLabel()+'</p>'+shortcut+key+
     '<p class="small">? marks a choice. X marks a find. Walk into the shaded jungle to uncover more.</p>';
   chart.onclick=ev=>{
     const rect=chart.getBoundingClientRect();
@@ -464,6 +472,8 @@ function drawLocalChart(){
     // Keep chart markers tappable even when the island shrinks to phone width.
     const radius=Math.max(12,Math.abs(project(12*sx,0).x-project(0,0).x));
     if(e.rescue?.prisoner&&dist(p,S.start)<radius){closeModal();moveSelection(S.start);return}
+    if(active.gate&&dist(p,active.gate)<=Math.max(radius,dist(project(0,0),project(20,0)))
+      &&(!target||dist(p,active.gate)<dist(p,target)))return action('road');
     if(target&&dist(target,p)<radius){closeModal();order(target);return}
     if(active.z(p.x,p.y)<-3)return;
     closeModal();order(p);

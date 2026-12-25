@@ -34,7 +34,7 @@ Use the checklist on `main` as the record of progress. The next phase is the fir
 ### v0.5 · Brothers in Arms
 
 - [x] **P07 · Specialists.** Choose between a scout who spots danger earlier and a medic who can stabilize a downed sailor. Show the difference before hiring.
-- [ ] **P08 · Veterans.** Let a sailor earn a choice of field skills through expeditions. Keep that sailor's identity, skills and injuries between port visits and after a reload.
+- [x] **P08 · Veterans.** Let a sailor earn a choice of field skills through expeditions. Keep that sailor's identity, skills and injuries between port visits and after a reload.
 
 ### v0.6 · A Living Archipelago
 

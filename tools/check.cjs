@@ -10,7 +10,7 @@ function querySelector(key) {
   return controls.get(key);
 }
 const documentStub = {body: querySelector('body'), querySelector, addEventListener(type,fn) { this[type]=fn }};
-const game = ['world','game','jungle','trails','rivers','combat','specialists','rescue','jungledraw','town','townmap','townvisit'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
+const game = ['world','game','jungle','trails','rivers','combat','specialists','veterans','rescue','jungledraw','town','townmap','townvisit'].map(name=>fs.readFileSync('dist/'+name+'.js','utf8')).join('\n');
 const suite = `
 function resetCamera() {}
 function layoutTown() { town.map={drawCourse(){}} }
@@ -72,6 +72,11 @@ function tests() {
       if(o.kind==='wall')walls++;else rocks++;
     }
     const sites=[...e.loot,...e.cover];
+    assert.equal(!!active.gate,active.town);
+    if(active.gate){
+      assert.equal(active.terrain(active.gate.x,active.gate.y),TRAIL);
+      sites.push(active.gate);
+    }
     if(r){
       rivers++;
       assert(Number.isInteger(e.river));
@@ -225,10 +230,151 @@ function tests() {
   assert.equal(S.day,2);assert.equal(S.gold,110);
   console.log('Verified town visits, boarding, paid rest and idle reloads.');
 
+  function testTownGates(){
+    // Independent first landings. Never reuse the previous beach or terrain.
+    start(941768);
+    for(const port of isles.filter(i=>i.town)){
+      let gate;
+      for(let k=0;k<4;k++){
+        const a=k*TAU/4;
+        S.moor=port.id;
+        S.ship.x=port.x+2*port.rx*Math.cos(a);
+        S.ship.y=port.y+2*port.ry*Math.sin(a);
+        delete S.land[port.id];
+        land();
+        assert.equal(currentLand().shoreScale,6);
+        assert(currentLand().loot.every(site=>dist(active.gate,site)>=GATE_CLEARANCE));
+        gate??=active.gate;
+        assert.deepEqual(active.gate,gate,port.name+' gate moved with landing');
+        assert.deepEqual(inlandGate(active,currentLand().loot),gate,port.name+' gate moved on reload');
+        trace(S.start,gate);trace(gate,S.start);
+        assert.equal(active.terrain(gate.x,gate.y),TRAIL);
+        embark();
+      }
+    }
+    console.log('Verified gate and return routes from four beaches at every port in 941768.');
+
+    // A voyage from before the gate may have a discovery at its anchor.
+    // The entrance must yield to the saved site, even when it is cleared.
+    land();
+    const oldSite=currentLand().loot[0];
+    Object.assign(oldSite,active.gate,{seen:true,done:true});
+    const legacySites=JSON.stringify(currentLand().loot);
+    roundTrip();
+    assert(dist(active.gate,oldSite)>=GATE_CLEARANCE);
+    assert.equal(JSON.stringify(currentLand().loot),legacySites);
+    trace(S.start,active.gate);
+    const alternate=active.gate;
+    roundTrip();
+    assert.deepEqual(active.gate,alternate);
+    embark();
+
+    function leaveByGate(){
+      walkTo({point:town.plan.gate,exit:'gate'});
+      assert.equal(modal,'gate');
+      action('leave');action('leave');
+      assert(active&&!town&&S.ashore);
+      assert(alive().every(m=>dist(m,active.gate)<15&&shoreWalkable(active,m.x,m.y)));
+    }
+    start(941768);assert(runSea(isles[0]));
+    enterTown();
+    const plan=town.plan;
+    leaveByGate();
+    const shore=active,e=currentLand(),beach=copyPos(S.start),day=S.day;
+    assert.notDeepEqual(beach,active.gate);
+    selectUnit(2);
+    Object.assign(S.party[0],beach);
+    action('gate');assert(!town);
+    Object.assign(S.party[0],active.gate);
+    S.party[1].hp=0;Object.assign(S.party[1],beach);
+    S.party[2].hp=2;Object.assign(S.party[2],beach);
+    action('gate');assert(!town);
+    assert(shoreObjective(e).includes('Waiting for Bo'));
+    action('regroup');
+    assert(S.party[2].route.length&&!S.party[1].route.length);
+    Object.assign(S.party[2],active.gate);
+    // Town islands currently have no guards. Simulate an alerted band out
+    // of sight, then a completed encounter with an old target queued.
+    e.bands.push({alert:true,won:false,home:beach});
+    e.foes.push({...beach,hp:1,group:0,route:[]});
+    paused=true;
+    action('gate');assert(!town&&active===shore);
+    assert(shoreObjective(e).includes('combat'));
+    e.bands[0].won=true;e.foes[0].hp=0;
+    Object.assign(S.party[0],{target:0,prepared:true,holdFire:true,cool:.9});
+    e.loot[0].done=true;e.loot[0].seen=true;
+    S.job=offer(here());S.cargo[1]=2;
+    const job=S.job,progress=JSON.stringify(e);
+    action('gate');action('gate');
+    assert.deepEqual(town.plan,plan);
+    assert.deepEqual(copyPos(town.captain),plan.gate);
+    assert(!active&&!S.ashore&&S.party.every(m=>!m.route.length&&m.target==null&&!m.prepared));
+    leaveByGate();
+    assert.equal(active,shore);assert.equal(currentLand(),e);
+    assert(S.party[0].holdFire&&S.party[0].cool===.9);
+    assert.equal(JSON.stringify(e),progress);
+    action('gate');
+    const tavern=town.plan.buildings.find(b=>b.label==='Tavern');
+    walkTo({point:tavern.door,label:tavern.label});
+    action('hire-medic');closeModal();roundTrip();updateHUD();
+    leaveByGate();
+    assert.equal(S.party[1].hp,0);assert.equal(S.party[2].hp,2);
+    assert.equal(S.party[5].role,'medic');assert(S.party[5].dressing);
+    assert.deepEqual(S.start,beach);assert.equal(S.day,day);
+    assert.deepEqual(S.job,job);assert.equal(S.cargo[1],2);assert.equal(S.gold,60);
+    assert.deepEqual(currentLand().foes,e.foes);assert.deepEqual(currentLand().loot,e.loot);
+    roundTrip();action('gate');
+    walkTo({point:tavern.door,label:tavern.label});
+    action('rest');action('rest');closeModal();roundTrip();updateHUD();
+    assert.equal(S.gold,50);assert.equal(S.day,day+1);
+    walkTo({point:town.plan.quay,exit:'quay'});
+    action('embark');roundTrip();
+    assert(!town&&!active&&S.day===day+2&&S.gold===50);
+    console.log('Verified combat lock, regrouping, injuries, hires, saved progress, rest and one shore day.');
+
+    // A site just inside a scout's extended sight is revealed on deployment.
+    // Keep the scout's XP and skill unchanged across the gate and reloads.
+    start(941768);assert(runSea(isles[0]));enterTown();leaveByGate();
+    Object.assign(S.party[1],{role:'scout',xp:PROMOTION_XP,skill:'pathfinder'});
+    const scout=S.party[1],site={x:scout.x+LANDMARK_SIGHT+5,y:scout.y,kind:'cache'};
+    assert(spotsSite(scout,site)&&!spotsSite(S.party[0],site));
+    currentLand().loot.push(site);
+    action('gate');roundTrip();updateHUD();leaveByGate();
+    assert(currentLand().loot.at(-1).seen);
+    roundTrip();
+    assert.equal(S.party[1].skill,'pathfinder');
+    assert.equal(S.party[1].xp,PROMOTION_XP);
+  }
+  testTownGates();
+
   // The coordinate-specific tactical drills below are also regression
   // fixtures for the old generator, down to individual pixels of cover.
   const currentSpec=newShoreSpec;
-  newShoreSpec=()=>({generation:1,shoreScale:3});
+  const legacySpec=()=>({generation:1,shoreScale:3});
+  // A pre-I01 expedition can be saved inside town with a parked shore.
+  // Restoring it should keep the old gate, beach, discoveries and crew XP.
+  {
+    newShoreSpec=legacySpec;
+    start(941768);assert(runSea(isles[0]));enterTown();
+    walkTo({point:town.plan.gate,exit:'gate'});action('leave');
+    newShoreSpec=currentSpec;
+    const old=currentLand(),gate=copyPos(active.gate);
+    Object.assign(S.party[2],{xp:3,skill:'marksman'});
+    action('gate');assert(town?.shore);
+    delete old.generation;delete old.shoreScale;
+    save();const snapshot=structuredClone(S);
+    restore();assert(town?.shore&&town.shore.shoreScale===3);
+    assert.deepEqual(town.shore.gate,gate);
+    Object.assign(snapshot.land[S.moor],{generation:1,shoreScale:3});
+    assert.deepEqual(S,snapshot);
+    roundTrip();updateHUD();
+    walkTo({point:town.plan.gate,exit:'gate'});action('leave');
+    assert.deepEqual(active.gate,gate);
+    assert.equal(S.party[2].skill,'marksman');
+    assert.equal(S.party[2].xp,3);
+    embark();
+  }
+  newShoreSpec=legacySpec;
   function restoreUnversioned(){
     const snapshot=structuredClone(S);
     delete currentLand().generation;delete currentLand().shoreScale;
@@ -937,6 +1083,8 @@ function tests() {
       }
     }
     function returnTrip(crossing,reload){
+      const xp=S.party.map(m=>m.xp);
+      xp[mission().guide]+=3;
       const gold=S.gold,seen=new Set();
       selectUnit(mission().guide);
       if(crossing===BRIDGE)order(active.river.bridge.near);
@@ -974,10 +1122,13 @@ function tests() {
       assert.equal(mission().state,'saved');
       assert.equal(S.gold,gold+75);assert.equal(S.treasure,1);
       assert.match(S.log[0].s,/safe at the beach/);
+      assert.deepEqual(S.party.map(m=>m.xp),xp);
       roundTrip();pause();tick();embark();roundTrip();land();
       assert.equal(mission().state,'saved');assert(!mission().prisoner&&post().done);
       assert.equal(S.gold,gold+75);assert.equal(S.treasure,1);
       assert.equal(S.log.filter(l=>l.s.includes('safe at the beach')).length,1);
+      finishRescue(currentLand(),'saved');
+      assert.deepEqual(S.party.map(m=>m.xp),xp);
     }
     approach('sneak');
     const released=JSON.stringify(S);
@@ -995,6 +1146,7 @@ function tests() {
     assert(active&&mission().prisoner&&paused);
     action('embark');action('abandon');
     assert(!active);roundTrip();land();
+    assert(S.party.every(m=>m.xp===0));
     assert.equal(mission().state,'abandoned');assert(!mission().prisoner&&post().done);
     assert.equal(S.gold,120);assert.equal(S.treasure,0);
     resumeEscort();
@@ -1114,11 +1266,13 @@ function tests() {
   }
   {
     const e=scoutAt(3,42),m=lead(),site={x:73,y:42,kind:'cache'};
-    e.loot.push(site);
+    e.loot.forEach(l=>l.seen=true);e.loot.push(site);
     discoverShore();assert(!site.seen);
     m.role='scout';m.hp=0;discoverShore();assert(!site.seen);
     m.hp=m.max;discoverShore();assert(site.seen&&!site.done);
+    discoverShore();assert.equal(m.xp,1);
     m.hp=0;discoverShore();assert(site.seen&&!site.done);
+    roundTrip();assert.equal(S.party[2].xp,1);
   }
   {
     start(941768);
@@ -1154,9 +1308,10 @@ function tests() {
     assert.deepEqual(selected,[0]);
     moveSelection(west);assert(!lead().treatment&&lead().route.length&&lead().dressing);
     action('treat-1');pause();shoreTick(2.9);assert.equal(S.party[1].hp,0);
+    assert.equal(lead().xp,0);
     assert.match($('#orders').innerHTML,/treating Kit/);
     shoreTick(.11);assert.equal(S.party[1].hp,1);assert(!lead().dressing&&!lead().treatment);
-    assert(lead().holdFire);roundTrip();
+    assert(lead().holdFire);roundTrip();assert.equal(lead().xp,2);
     S.party[1].hp=0;selectUnit(0);action('treat-1');assert(!lead().treatment);
     pause();shoreTick(4);assert(!S.party[1].hp);
     findLoot({kind:'spring'});assert(S.party[1].hp===3&&!lead().dressing);
@@ -1206,6 +1361,100 @@ function tests() {
   }
   console.log('Verified medic routing, interruptions, timed stabilization, saved progress, limits and incapacity.');
 
+  // Damage twice with one gun, reload the page, then let a second shooter
+  // finish the fight. The third sailor only watches.
+  {
+    const foe=drill(west,east,true),m=lead();
+    Object.assign(foe,{hp:3,max:3,gun:true});
+    Object.assign(m,{gun:true,cool:0});
+    S.party.push({...m,name:'Bo',y:5,holdFire:true},{...m,name:'Pip',y:-5,holdFire:true});
+    shoreTick(.01);shoreTick(1.56);
+    assert.equal(foe.hp,1);
+    assert.deepEqual(S.party.map(p=>p.xp),[0,0,0]);
+    roundTrip();selectUnit(1);setHoldFire(false);pause();shoreTick(.01);
+    assert.equal(currentLand().foes[0].hp,0);
+    assert.deepEqual(S.party.map(p=>p.xp),[1,1,0]);
+    victory(currentLand(),0);shoreTick(2);roundTrip();
+    assert.deepEqual(S.party.map(p=>p.xp),[1,1,0]);
+  }
+  // An old shore save with specialists, an injury and an unspent dressing.
+  // Search a site, defer a choice, and try replaying both after reboarding.
+  {
+    start(374994);assert(runSea(isles[0]));recruit('scout');recruit('medic');
+    assert(runSea(isles[1]));land();
+    S.party[5].hp=1;
+    for(const m of S.party){delete m.xp;delete m.skill}
+    save();restore();assert(paused&&active);
+    assert(S.party.every(m=>m.xp===0&&m.skill===null));
+    assert.equal(S.party[5].hp,1);assert(S.party[6].dressing);
+    const e=currentLand(),bo=S.party[2],camp=e.loot.find(l=>l.kind==='camp');
+    selectUnit(2);order(camp);pause();
+    for(let n=0;n<200&&!modal;n++)shoreTick(1/30);
+    assert.equal(modal,'encounter');closeModal();
+    assert(S.party.every(m=>!m.xp));
+    order(camp);chooseEvent('coins');chooseEvent('coins');
+    assert.equal(bo.xp,1);
+    const cache=e.loot.find(l=>l.kind==='cache');
+    Object.assign(bo,copyPos(cache));findLoot(cache);findLoot(cache);
+    assert.equal(bo.xp,2);
+    action('crew');action('promote-2-tough');closeModal();
+    assert(!bo.skill&&bo.max===3);
+    embark();roundTrip();land();embark();land();
+    findLoot(currentLand().loot.find(l=>l.kind==='cache'));
+    assert.deepEqual(S.party.map(m=>m.xp),[0,0,2,0,0,0,0]);
+
+    // A pending promotion survives the journey and a reload at the tavern.
+    const scout=S.party[5];
+    earnXP(scout,3);earnXP(scout,1);
+    assert.equal(S.log.filter(l=>l.s.includes('Mar is ready for promotion')).length,1);
+    assert.match($('#resources').innerHTML,/Promote Mar/);
+    embark();assert(runSea(isles[0]));enterTown();roundTrip();updateHUD();
+    const tavern=town.plan.buildings.find(b=>b.label==='Tavern');
+    walkTo({point:tavern.door,label:tavern.label});
+    assert.deepEqual(promotionChoices(S.party[5]),['tough','pathfinder']);
+    action('promote-5-surgeon');assert(!S.party[5].skill);
+    action('promote-5-tough');action('promote-5-tough');action('promote-5-pathfinder');
+    assert.match(crewHTML(),/4 XP .*Tough/);assert.doesNotMatch($('#resources').innerHTML,/Promote/);
+    closeModal();roundTrip();updateHUD();walkTo({point:town.plan.quay,exit:'quay'});
+    land();roundTrip();
+    const veteran=S.party[5];
+    assert.deepEqual([veteran.name,veteran.role,veteran.hp,veteran.max,veteran.xp,veteran.skill],
+      ['Mar','scout',1,4,4,'tough']);
+    assert.equal(S.party[2].xp,2);assert(S.party[6].dressing);
+    healCrew(true);assert.equal(veteran.hp,4);
+  }
+  // Exercise each timed or terrain-dependent benefit using the real orders.
+  {
+    const f=drill(west,east,true),m=lead();
+    Object.assign(m,{gun:true,cool:CREW_RELOAD/2});f.gun=true;
+    earnXP(m,3);action('crew');action('promote-0-marksman');closeModal();
+    assert.equal(gunProgress(m,false),.5);
+    shoreTick(.62);assert.equal(f.hp,2);
+    shoreTick(.01);assert.equal(f.hp,1);assert.equal(m.cool,1.25);
+    assert.equal(reloadTime(f,true),2.45);
+    start(374994);scoutAt(-166,94);const walker=S.party[1];
+    Object.assign(walker,lanes[2]);earnXP(walker,3);
+    action('crew');action('promote-1-pathfinder');closeModal();
+    assert.equal(shorePace(walker),.9);assert.equal(shorePace(lead()),.7);
+    assert.equal(shorePace({...walker,...lanes[0]}),1.25);
+    assert.equal(shorePace({...walker,...lanes[1]}),1);
+    assert(currentLand().foes.every(f=>!f.skill));
+  }
+  {
+    start(52690);drill(west,east,false);currentLand().foes=[];
+    const m=lead();
+    Object.assign(m,{role:'medic',dressing:true});
+    S.party.push({...hired(2),x:-103,y:0,hp:0,holdFire:false,cool:0});
+    incapacitate(S.party[1]);
+    action('treat-1');shoreTick(1.5);
+    earnXP(m,3);action('crew');action('promote-0-surgeon');closeModal();
+    assert.equal(m.treatment.elapsed,1);
+    roundTrip();pause();shoreTick(.99);assert(!S.party[1].hp);
+    shoreTick(.02);shoreTick(3);assert.equal(S.party[1].hp,1);
+    assert.equal(lead().xp,5);assert(!lead().dressing);
+  }
+  console.log('Verified combat assists, exploration, promotion choices, all four skills and persistent veterans.');
+
   newShoreSpec=currentSpec;
   // A fresh two-leg Turtle landing now has a watched bridge. Approach the
   // prisoner from the south and take the same unguarded ford home.
@@ -1243,6 +1492,7 @@ function tests() {
     assert(reloaded);assert.equal(mission().state,'saved');
     assert.equal(S.gold,170);roundTrip();embark();land();
     assert.equal(S.gold,170);assert.equal(mission().state,'saved');
+    assert.deepEqual(S.party.map(m=>m.xp),[0,0,xpRewards.rescue,0,0]);
   }
   console.log('Verified factor 6 ransom, mid-ford escort reload and one-time extraction.');
 
@@ -1265,6 +1515,9 @@ function tests() {
       approach(e.loot[k]);assert(e.loot[k].done&&!modal);
     }
     assert(watch.done);assert.equal(S.gold,120);
+    const earned=S.party[2].xp;
+    assert.equal(earned,(ridge.length-1)*xpRewards.site);
+    assert.equal(active.terrain(active.gate.x,active.gate.y),TRAIL);
     const improved=[];
     for(let j=1;j<100;j++){
       const x=camp.x+(watch.x-camp.x)*j/100,y=camp.y+(watch.y-camp.y)*j/100;
@@ -1275,6 +1528,7 @@ function tests() {
     roundTrip();assert(!written.includes('"terrain"')&&!written.includes('"tiles"'));
     embark();land();assert.deepEqual(currentLand().loot,e.loot);
     assert(improved.every(p=>active.terrain(p.x,p.y)===TRAIL));
+    assert.equal(S.party[2].xp,earned);
     const first=currentLand();
     embark();start(941768);assert(runSea(isles[0]));land();
     assert.deepEqual(currentLand().trails,first.trails);

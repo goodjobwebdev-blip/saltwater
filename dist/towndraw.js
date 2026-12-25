@@ -117,20 +117,10 @@ function drawTown(canvas, town, view) {
   }
 
   for (const {door, roof} of town.buildings) drawHouse(c,X(door.x),Y(door.y),roof);
-  const gx = X(gate.x), gy = Y(gate.y);
+  drawTownGate(c,X(gate.x),Y(gate.y));
   for (const side of [-1,1]) {
-    const x = gx + 12*side;
-    box(c,pal.D,x-3,gy-14,7,19);
-    box(c,pal.s,x-2,gy-12,4,15);
-    box(c,pal.S,x-2,gy-12,1,15);
-    box(c,pal.D,x,gy-24,1,12);
-    box(c,pal.r,x,gy-24,8,5);
-    box(c,pal.Y,x,gy-23,5);
-    for (let i=0; i<5; i++) bush(c,x+side*(7+i*5),gy+1,5,r,forest);
+    for (let i=0; i<5; i++) bush(c,X(gate.x)+side*(19+i*5),Y(gate.y)+1,5,r,forest);
   }
-  box(c,pal.D,gx-17,gy-15,35,6);
-  box(c,pal.s,gx-16,gy-14,33,3);
-  box(c,pal.S,gx-16,gy-14,33);
 
   const q = X(quay.x), end = Y(quay.y)+9;
   for (let y=Y(53); y<end; y+=3) {
@@ -144,6 +134,21 @@ function drawTown(canvas, town, view) {
   }
   c.drawImage(boat(),q+14,Y(78)-30,49,44);
   sprite(c,glyphs.crate,q-24,Y(57)-8);
+}
+
+function drawTownGate(c, gx, gy) {
+  for (const side of [-1,1]) {
+    const x = gx + 12*side;
+    box(c,pal.D,x-3,gy-14,7,19);
+    box(c,pal.s,x-2,gy-12,4,15);
+    box(c,pal.S,x-2,gy-12,1,15);
+    box(c,pal.D,x,gy-24,1,12);
+    box(c,pal.r,x,gy-24,8,5);
+    box(c,pal.Y,x,gy-23,5);
+  }
+  box(c,pal.D,gx-17,gy-15,35,6);
+  box(c,pal.s,gx-16,gy-14,33,3);
+  box(c,pal.S,gx-16,gy-14,33);
 }
 
 function drawHouse(c, x, y, roof) {
